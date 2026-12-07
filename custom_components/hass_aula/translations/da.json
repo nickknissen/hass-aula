@@ -5,11 +5,13 @@
         "description": "Indtast dit MitID brugernavn for at starte godkendelse.",
         "data": {
           "mitid_username": "MitID brugernavn",
-          "auth_method": "Loginmetode"
+          "auth_method": "Loginmetode",
+          "private_organisation": "MitID for privat organisation"
         },
         "data_description": {
           "mitid_username": "Det brugernavn du bruger til at logge ind med MitID.",
-          "auth_method": "Godkend i MitID-appen, eller indtast en kode fra din MitID kodeviser."
+          "auth_method": "Godkend i MitID-appen, eller indtast en kode fra din MitID kodeviser.",
+          "private_organisation": "Slå kun til, hvis et almindeligt login bliver afvist med beskeden, at dit MitID er tilknyttet en privat organisation."
         }
       },
       "mitid_auth": {
@@ -61,11 +63,13 @@
         "description": "Opdater dit MitID brugernavn og godkend igen.",
         "data": {
           "mitid_username": "MitID brugernavn",
-          "auth_method": "Loginmetode"
+          "auth_method": "Loginmetode",
+          "private_organisation": "MitID for privat organisation"
         },
         "data_description": {
           "mitid_username": "Det brugernavn du bruger til at logge ind med MitID.",
-          "auth_method": "Godkend i MitID-appen, eller indtast en kode fra din MitID kodeviser."
+          "auth_method": "Godkend i MitID-appen, eller indtast en kode fra din MitID kodeviser.",
+          "private_organisation": "Slå kun til, hvis et almindeligt login bliver afvist med beskeden, at dit MitID er tilknyttet en privat organisation."
         }
       }
     },

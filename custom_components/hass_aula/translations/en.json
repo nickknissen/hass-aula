@@ -5,11 +5,13 @@
         "description": "Enter your MitID username to begin authentication.",
         "data": {
           "mitid_username": "MitID username",
-          "auth_method": "Login method"
+          "auth_method": "Login method",
+          "private_organisation": "MitID for private organisation"
         },
         "data_description": {
           "mitid_username": "The username you use to log in with MitID.",
-          "auth_method": "Approve in the MitID app, or type a code from your MitID code display."
+          "auth_method": "Approve in the MitID app, or type a code from your MitID code display.",
+          "private_organisation": "Turn this on only if the regular login is refused with a message that your MitID is tied to a private organisation."
         }
       },
       "mitid_auth": {
@@ -61,11 +63,13 @@
         "description": "Token refresh failed. Enter your MitID username to re-authenticate.",
         "data": {
           "mitid_username": "MitID username",
-          "auth_method": "Login method"
+          "auth_method": "Login method",
+          "private_organisation": "MitID for private organisation"
         },
         "data_description": {
           "mitid_username": "The username you use to log in with MitID.",
-          "auth_method": "Approve in the MitID app, or type a code from your MitID code display."
+          "auth_method": "Approve in the MitID app, or type a code from your MitID code display.",
+          "private_organisation": "Turn this on only if the regular login is refused with a message that your MitID is tied to a private organisation."
         }
       }
     },

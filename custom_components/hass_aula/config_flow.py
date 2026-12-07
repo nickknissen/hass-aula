@@ -32,6 +32,7 @@ from .const import (
     CONF_IDENTITY,
     CONF_MITID_PASSWORD,
     CONF_MITID_USERNAME,
+    CONF_PRIVATE_ORGANISATION,
     CONF_TOKEN_CODE,
     CONF_TOKEN_DATA,
     CONF_WIDGETS,
@@ -100,6 +101,7 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
         self._is_reconfigure: bool = False
         self._available_widgets: list[WidgetConfiguration] = []
         self._auth_method: str = AUTH_METHOD_APP
+        self._private_organisation: bool = False
         # Kodeviser credentials. Held in memory for the duration of the flow
         # only — never written to the config entry.
         self._mitid_password: str = ""
@@ -122,6 +124,9 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             self._mitid_username = user_input[CONF_MITID_USERNAME]
             self._auth_method = user_input.get(CONF_AUTH_METHOD, AUTH_METHOD_APP)
+            self._private_organisation = user_input.get(
+                CONF_PRIVATE_ORGANISATION, False
+            )
             await self.async_set_unique_id(slugify(self._mitid_username))
             self._abort_if_unique_id_configured()
             return await self._async_start_auth()
@@ -138,6 +143,9 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
                     vol.Required(
                         CONF_AUTH_METHOD, default=AUTH_METHOD_APP
                     ): _auth_method_selector(),
+                    vol.Optional(
+                        CONF_PRIVATE_ORGANISATION, default=False
+                    ): selector.BooleanSelector(),
                 },
             ),
             errors=errors,
@@ -456,6 +464,7 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
             data = {
                 CONF_MITID_USERNAME: self._mitid_username,
                 CONF_AUTH_METHOD: self._auth_method,
+                CONF_PRIVATE_ORGANISATION: self._private_organisation,
                 CONF_TOKEN_DATA: self._token_data,
                 CONF_WIDGETS: user_input.get(CONF_WIDGETS, []),
             }
@@ -517,6 +526,7 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
         self._existing_entry = entry
         self._mitid_username = entry_data[CONF_MITID_USERNAME]
         self._auth_method = entry_data.get(CONF_AUTH_METHOD, AUTH_METHOD_APP)
+        self._private_organisation = entry_data.get(CONF_PRIVATE_ORGANISATION, False)
         return await self.async_step_reauth_confirm()
 
     async def async_step_reauth_confirm(
@@ -552,6 +562,9 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             self._mitid_username = user_input[CONF_MITID_USERNAME]
             self._auth_method = user_input.get(CONF_AUTH_METHOD, AUTH_METHOD_APP)
+            self._private_organisation = user_input.get(
+                CONF_PRIVATE_ORGANISATION, False
+            )
             return await self._async_start_auth()
 
         self._mitid_username = (
@@ -561,6 +574,9 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
         )
         self._auth_method = reconfigure_entry.data.get(
             CONF_AUTH_METHOD, AUTH_METHOD_APP
+        )
+        self._private_organisation = reconfigure_entry.data.get(
+            CONF_PRIVATE_ORGANISATION, False
         )
 
         # Try refreshing the existing token to skip MitID auth
@@ -595,6 +611,10 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
                         CONF_AUTH_METHOD,
                         default=self._auth_method,
                     ): _auth_method_selector(),
+                    vol.Optional(
+                        CONF_PRIVATE_ORGANISATION,
+                        default=self._private_organisation,
+                    ): selector.BooleanSelector(),
                 },
             ),
             errors=errors,
@@ -611,6 +631,7 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
                 data={
                     CONF_MITID_USERNAME: self._mitid_username,
                     CONF_AUTH_METHOD: self._auth_method,
+                    CONF_PRIVATE_ORGANISATION: self._private_organisation,
                     CONF_TOKEN_DATA: self._token_data,
                     CONF_WIDGETS: self._existing_entry.data.get(CONF_WIDGETS, []),
                 },
@@ -707,9 +728,10 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
             return self._mitid_password
 
         LOGGER.debug(
-            "Calling aula.authenticate for %s using %s",
+            "Calling aula.authenticate for %s using %s%s",
             self._mitid_username,
             self._auth_method,
+            " (private organisation)" if self._private_organisation else "",
         )
         try:
             result = await authenticate(
@@ -721,6 +743,7 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
                 on_password=on_password,
                 on_otp_code=on_otp_code,
                 on_identity_selected=on_identity_selected,
+                private_organisation=self._private_organisation,
             )
         finally:
             if self._httpx_client:

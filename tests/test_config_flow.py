@@ -21,6 +21,7 @@ from custom_components.hass_aula.const import (
     CONF_IDENTITY,
     CONF_MITID_PASSWORD,
     CONF_MITID_USERNAME,
+    CONF_PRIVATE_ORGANISATION,
     CONF_TOKEN_CODE,
     CONF_TOKEN_DATA,
     CONF_WIDGETS,
@@ -482,6 +483,106 @@ async def test_app_flow_records_auth_method(
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_AUTH_METHOD] == AUTH_METHOD_APP
     assert mock_auth.await_args.kwargs["auth_method"] == AUTH_METHOD_APP
+
+
+async def test_private_organisation_flow_passes_the_option_on(
+    hass: HomeAssistant,
+    mock_setup_entry: AsyncMock,
+) -> None:
+    """Test the option reaches aula.authenticate and is stored on the entry."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_USER},
+    )
+
+    with (
+        patch(
+            "custom_components.hass_aula.config_flow.authenticate",
+            return_value=MOCK_TOKEN_DATA,
+        ) as mock_auth,
+        patch(_FETCH_WIDGETS, return_value=[]),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={
+                CONF_MITID_USERNAME: MOCK_USERNAME,
+                CONF_PRIVATE_ORGANISATION: True,
+            },
+        )
+        if result["type"] is FlowResultType.SHOW_PROGRESS:
+            result = await _advance_to_select_widgets(hass, result["flow_id"])
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={CONF_WIDGETS: []},
+        )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_PRIVATE_ORGANISATION] is True
+    assert mock_auth.await_args.kwargs["private_organisation"] is True
+
+
+async def test_app_flow_defaults_to_the_regular_mitid_login(
+    hass: HomeAssistant,
+    mock_setup_entry: AsyncMock,
+) -> None:
+    """Test the option is off unless the user turns it on."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_USER},
+    )
+
+    with (
+        patch(
+            "custom_components.hass_aula.config_flow.authenticate",
+            return_value=MOCK_TOKEN_DATA,
+        ) as mock_auth,
+        patch(_FETCH_WIDGETS, return_value=[]),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={CONF_MITID_USERNAME: MOCK_USERNAME},
+        )
+        if result["type"] is FlowResultType.SHOW_PROGRESS:
+            result = await _advance_to_select_widgets(hass, result["flow_id"])
+
+    assert mock_auth.await_args.kwargs["private_organisation"] is False
+
+
+async def test_reauth_keeps_the_private_organisation_option(
+    hass: HomeAssistant,
+    mock_setup_entry: AsyncMock,
+) -> None:
+    """Test reauth logs in the same way as the entry was set up."""
+    entry = make_config_entry(
+        data={
+            CONF_MITID_USERNAME: MOCK_USERNAME,
+            CONF_AUTH_METHOD: AUTH_METHOD_APP,
+            CONF_PRIVATE_ORGANISATION: True,
+            CONF_TOKEN_DATA: MOCK_TOKEN_DATA,
+        },
+    )
+    entry.add_to_hass(hass)
+
+    await entry.start_reauth_flow(hass)
+    await hass.async_block_till_done()
+    flow_id = hass.config_entries.flow.async_progress()[0]["flow_id"]
+
+    result = await hass.config_entries.flow.async_configure(flow_id)
+    assert result["step_id"] == "reauth_confirm"
+
+    with patch(
+        "custom_components.hass_aula.config_flow.authenticate",
+        return_value=MOCK_TOKEN_DATA,
+    ) as mock_auth:
+        result = await hass.config_entries.flow.async_configure(flow_id, user_input={})
+        if result["type"] is FlowResultType.SHOW_PROGRESS:
+            await hass.async_block_till_done()
+            result = await hass.config_entries.flow.async_configure(flow_id)
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    assert mock_auth.await_args.kwargs["private_organisation"] is True
+    assert entry.data[CONF_PRIVATE_ORGANISATION] is True
 
 
 @pytest.mark.parametrize("code", ["12345", "1234567", "12345a", "      "])
