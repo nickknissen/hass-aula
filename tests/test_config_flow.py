@@ -9,7 +9,11 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from aula import WidgetConfiguration
-from aula.auth.exceptions import PasswordInvalidError, TokenInvalidError
+from aula.auth.exceptions import (
+    PasswordInvalidError,
+    PrivateOrganisationError,
+    TokenInvalidError,
+)
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -21,6 +25,7 @@ from custom_components.hass_aula.const import (
     CONF_IDENTITY,
     CONF_MITID_PASSWORD,
     CONF_MITID_USERNAME,
+    CONF_PRIVATE_ORGANISATION,
     CONF_TOKEN_CODE,
     CONF_TOKEN_DATA,
     CONF_WIDGETS,
@@ -670,6 +675,192 @@ async def test_reauth_reuses_stored_token_method(
     assert result["reason"] == "reauth_successful"
     assert mock_auth.await_args.kwargs["auth_method"] == AUTH_METHOD_TOKEN
     assert entry.data[CONF_AUTH_METHOD] == AUTH_METHOD_TOKEN
+
+
+@pytest.mark.parametrize("private_organisation", [True, False])
+async def test_user_flow_passes_private_organisation_to_the_login(
+    hass: HomeAssistant,
+    mock_setup_entry: AsyncMock,
+    private_organisation: bool,
+) -> None:
+    """Test the private organisation choice reaches aula and is stored."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_USER},
+    )
+
+    with (
+        patch(
+            "custom_components.hass_aula.config_flow.authenticate",
+            return_value=MOCK_TOKEN_DATA,
+        ) as mock_auth,
+        patch(_FETCH_WIDGETS, return_value=[]),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={
+                CONF_MITID_USERNAME: MOCK_USERNAME,
+                CONF_PRIVATE_ORGANISATION: private_organisation,
+            },
+        )
+        if result["type"] is FlowResultType.SHOW_PROGRESS:
+            result = await _advance_to_select_widgets(hass, result["flow_id"])
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={CONF_WIDGETS: []},
+        )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_PRIVATE_ORGANISATION] is private_organisation
+    assert mock_auth.await_args.kwargs["private_organisation"] is private_organisation
+
+
+async def test_user_flow_private_organisation_is_off_by_default(
+    hass: HomeAssistant,
+    mock_setup_entry: AsyncMock,
+) -> None:
+    """Test a login without the option goes through the regular MitID."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_USER},
+    )
+
+    with patch(
+        "custom_components.hass_aula.config_flow.authenticate",
+        return_value=MOCK_TOKEN_DATA,
+    ) as mock_auth:
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={CONF_MITID_USERNAME: MOCK_USERNAME},
+        )
+        if result["type"] is FlowResultType.SHOW_PROGRESS:
+            await hass.async_block_till_done()
+
+    assert mock_auth.await_args.kwargs["private_organisation"] is False
+
+
+async def test_app_flow_points_to_the_private_organisation_option(
+    hass: HomeAssistant,
+    mock_setup_entry: AsyncMock,
+) -> None:
+    """Test a private organisation refusal says which option to turn on."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_USER},
+    )
+
+    with patch(
+        "custom_components.hass_aula.config_flow.authenticate",
+        side_effect=_wrapped_mitid_error(PrivateOrganisationError("refused")),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={CONF_MITID_USERNAME: MOCK_USERNAME},
+        )
+        if result["type"] is FlowResultType.SHOW_PROGRESS:
+            await hass.async_block_till_done()
+            result = await hass.config_entries.flow.async_configure(result["flow_id"])
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "private_organisation"
+
+
+async def test_token_flow_private_organisation_refusal_ends_the_flow(
+    hass: HomeAssistant,
+    mock_setup_entry: AsyncMock,
+) -> None:
+    """Test the refusal is not offered as a code or password to retry."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_USER},
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        user_input={
+            CONF_MITID_USERNAME: MOCK_USERNAME,
+            CONF_AUTH_METHOD: AUTH_METHOD_TOKEN,
+        },
+    )
+    flow_id = result["flow_id"]
+
+    with patch(
+        "custom_components.hass_aula.config_flow.authenticate",
+        side_effect=_wrapped_mitid_error(PrivateOrganisationError("refused")),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            flow_id,
+            user_input={CONF_MITID_PASSWORD: "hunter2", CONF_TOKEN_CODE: "123456"},
+        )
+        if result["type"] is FlowResultType.SHOW_PROGRESS:
+            await hass.async_block_till_done()
+            result = await hass.config_entries.flow.async_configure(flow_id)
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "private_organisation"
+
+
+async def test_refusal_with_the_option_on_is_a_plain_auth_failure(
+    hass: HomeAssistant,
+    mock_setup_entry: AsyncMock,
+) -> None:
+    """Test the hint is not shown to someone who already turned the option on."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_USER},
+    )
+
+    with patch(
+        "custom_components.hass_aula.config_flow.authenticate",
+        side_effect=_wrapped_mitid_error(PrivateOrganisationError("refused")),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={
+                CONF_MITID_USERNAME: MOCK_USERNAME,
+                CONF_PRIVATE_ORGANISATION: True,
+            },
+        )
+        if result["type"] is FlowResultType.SHOW_PROGRESS:
+            await hass.async_block_till_done()
+            result = await hass.config_entries.flow.async_configure(result["flow_id"])
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "auth_failed"
+
+
+async def test_reauth_reuses_stored_private_organisation(
+    hass: HomeAssistant,
+    mock_setup_entry: AsyncMock,
+) -> None:
+    """Test reauth logs in the way the account was set up and keeps the choice."""
+    entry = make_config_entry(
+        data={
+            CONF_MITID_USERNAME: MOCK_USERNAME,
+            CONF_PRIVATE_ORGANISATION: True,
+            CONF_TOKEN_DATA: MOCK_TOKEN_DATA,
+        },
+    )
+    entry.add_to_hass(hass)
+
+    await entry.start_reauth_flow(hass)
+    await hass.async_block_till_done()
+    flow_id = hass.config_entries.flow.async_progress()[0]["flow_id"]
+    result = await hass.config_entries.flow.async_configure(flow_id)
+    assert result["step_id"] == "reauth_confirm"
+
+    with patch(
+        "custom_components.hass_aula.config_flow.authenticate",
+        return_value=MOCK_TOKEN_DATA,
+    ) as mock_auth:
+        result = await hass.config_entries.flow.async_configure(flow_id, user_input={})
+        if result["type"] is FlowResultType.SHOW_PROGRESS:
+            await hass.async_block_till_done()
+            result = await hass.config_entries.flow.async_configure(flow_id)
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    assert mock_auth.await_args.kwargs["private_organisation"] is True
+    assert entry.data[CONF_PRIVATE_ORGANISATION] is True
 
 
 # What MitID offers a person with both a private and a business identity, in the

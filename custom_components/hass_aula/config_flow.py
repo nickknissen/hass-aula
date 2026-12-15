@@ -14,7 +14,11 @@ try:
 except ImportError:  # Home Assistant before 2026.9
     import voluptuous as vol  # type: ignore[no-redef]
 from aula import WidgetConfiguration, authenticate, create_client, refresh_tokens
-from aula.auth.exceptions import PasswordInvalidError, TokenInvalidError
+from aula.auth.exceptions import (
+    PasswordInvalidError,
+    PrivateOrganisationError,
+    TokenInvalidError,
+)
 from aula.http_httpx import HttpxHttpClient
 from homeassistant.config_entries import (
     ConfigEntry,
@@ -32,6 +36,7 @@ from .const import (
     CONF_IDENTITY,
     CONF_MITID_PASSWORD,
     CONF_MITID_USERNAME,
+    CONF_PRIVATE_ORGANISATION,
     CONF_TOKEN_CODE,
     CONF_TOKEN_DATA,
     CONF_WIDGETS,
@@ -80,6 +85,11 @@ def _token_error_code(err: BaseException | None) -> str:
     return "auth_failed"
 
 
+def _is_private_organisation_refusal(err: BaseException | None) -> bool:
+    """Whether UniLogin refused the login for a private organisation MitID."""
+    return err is not None and isinstance(err.__cause__, PrivateOrganisationError)
+
+
 class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Aula."""
 
@@ -100,6 +110,7 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
         self._is_reconfigure: bool = False
         self._available_widgets: list[WidgetConfiguration] = []
         self._auth_method: str = AUTH_METHOD_APP
+        self._private_organisation: bool = False
         # Kodeviser credentials. Held in memory for the duration of the flow
         # only — never written to the config entry.
         self._mitid_password: str = ""
@@ -122,6 +133,9 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             self._mitid_username = user_input[CONF_MITID_USERNAME]
             self._auth_method = user_input.get(CONF_AUTH_METHOD, AUTH_METHOD_APP)
+            self._private_organisation = user_input.get(
+                CONF_PRIVATE_ORGANISATION, False
+            )
             await self.async_set_unique_id(slugify(self._mitid_username))
             self._abort_if_unique_id_configured()
             return await self._async_start_auth()
@@ -138,6 +152,9 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
                     vol.Required(
                         CONF_AUTH_METHOD, default=AUTH_METHOD_APP
                     ): _auth_method_selector(),
+                    vol.Optional(
+                        CONF_PRIVATE_ORGANISATION, default=False
+                    ): selector.BooleanSelector(),
                 },
             ),
             errors=errors,
@@ -302,8 +319,10 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
         self._unregister_qr_view()
         if err := task.exception():
             LOGGER.error("MitID authentication failed: %s", err)
-            if uses_qr:
-                return self.async_abort(reason="auth_failed")
+            # Another code or password cannot get past a private organisation
+            # refusal, so that ends the flow for the kodeviser too.
+            if uses_qr or _is_private_organisation_refusal(err):
+                return self.async_abort(reason=self._auth_abort_reason(err))
             # A mistyped code or password is worth a retry rather than a dead
             # end. SHOW_PROGRESS cannot become SHOW_FORM directly, so hand
             # control back via progress_done.
@@ -351,11 +370,9 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
                 return await self.async_step_mitid_identity()
             if self._auth_task and self._auth_task.done():
                 self._unregister_qr_view()
-                if self._auth_task.exception():
-                    LOGGER.error(
-                        "MitID authentication failed: %s", self._auth_task.exception()
-                    )
-                    return self.async_abort(reason="auth_failed")
+                if err := self._auth_task.exception():
+                    LOGGER.error("MitID authentication failed: %s", err)
+                    return self.async_abort(reason=self._auth_abort_reason(err))
                 self._token_data = self._auth_task.result()
                 return await self._async_auth_complete()
             # Auth not finished yet — re-show with the latest QR (on_qr_codes
@@ -382,11 +399,9 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
             return await self.async_step_mitid_identity()
         if user_input is not None and self._auth_task and self._auth_task.done():
             self._unregister_qr_view()
-            if self._auth_task.exception():
-                LOGGER.error(
-                    "MitID authentication failed: %s", self._auth_task.exception()
-                )
-                return self.async_abort(reason="auth_failed")
+            if err := self._auth_task.exception():
+                LOGGER.error("MitID authentication failed: %s", err)
+                return self.async_abort(reason=self._auth_abort_reason(err))
             self._token_data = self._auth_task.result()
             return await self._async_auth_complete()
 
@@ -456,6 +471,7 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
             data = {
                 CONF_MITID_USERNAME: self._mitid_username,
                 CONF_AUTH_METHOD: self._auth_method,
+                CONF_PRIVATE_ORGANISATION: self._private_organisation,
                 CONF_TOKEN_DATA: self._token_data,
                 CONF_WIDGETS: user_input.get(CONF_WIDGETS, []),
             }
@@ -517,6 +533,7 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
         self._existing_entry = entry
         self._mitid_username = entry_data[CONF_MITID_USERNAME]
         self._auth_method = entry_data.get(CONF_AUTH_METHOD, AUTH_METHOD_APP)
+        self._private_organisation = entry_data.get(CONF_PRIVATE_ORGANISATION, False)
         return await self.async_step_reauth_confirm()
 
     async def async_step_reauth_confirm(
@@ -552,6 +569,9 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             self._mitid_username = user_input[CONF_MITID_USERNAME]
             self._auth_method = user_input.get(CONF_AUTH_METHOD, AUTH_METHOD_APP)
+            self._private_organisation = user_input.get(
+                CONF_PRIVATE_ORGANISATION, False
+            )
             return await self._async_start_auth()
 
         self._mitid_username = (
@@ -561,6 +581,9 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
         )
         self._auth_method = reconfigure_entry.data.get(
             CONF_AUTH_METHOD, AUTH_METHOD_APP
+        )
+        self._private_organisation = reconfigure_entry.data.get(
+            CONF_PRIVATE_ORGANISATION, False
         )
 
         # Try refreshing the existing token to skip MitID auth
@@ -595,6 +618,10 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
                         CONF_AUTH_METHOD,
                         default=self._auth_method,
                     ): _auth_method_selector(),
+                    vol.Optional(
+                        CONF_PRIVATE_ORGANISATION,
+                        default=self._private_organisation,
+                    ): selector.BooleanSelector(),
                 },
             ),
             errors=errors,
@@ -611,6 +638,7 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
                 data={
                     CONF_MITID_USERNAME: self._mitid_username,
                     CONF_AUTH_METHOD: self._auth_method,
+                    CONF_PRIVATE_ORGANISATION: self._private_organisation,
                     CONF_TOKEN_DATA: self._token_data,
                     CONF_WIDGETS: self._existing_entry.data.get(CONF_WIDGETS, []),
                 },
@@ -721,6 +749,7 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
                 on_password=on_password,
                 on_otp_code=on_otp_code,
                 on_identity_selected=on_identity_selected,
+                private_organisation=self._private_organisation,
             )
         finally:
             if self._httpx_client:
@@ -741,6 +770,13 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
             (self._auth_task, self._identity_request),
             return_when=asyncio.FIRST_COMPLETED,
         )
+
+    def _auth_abort_reason(self, err: BaseException) -> str:
+        """Pick the abort reason for a failed login."""
+        # With the option already on there is nothing more to suggest.
+        if _is_private_organisation_refusal(err) and not self._private_organisation:
+            return "private_organisation"
+        return "auth_failed"
 
     def _pending_identity_choice(self) -> asyncio.Future[int] | None:
         """Return the identity choice the login is waiting on, if any."""

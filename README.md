@@ -81,6 +81,10 @@ The integration is configured entirely through the UI — no YAML required.
 
 The password and the code are used for that one login only. Neither is stored in Home Assistant.
 
+**MitID tied to a private organisation**
+
+If setup stops with a message that your MitID is tied to a private organisation, start again and turn on **Log in through MitID for private organisation**. Leave it off otherwise.
+
 Once authenticated, the integration discovers all children on your account and creates a device for each one.
 
 > If your session expires, Home Assistant will notify you and prompt you to re-authenticate with the same method you chose at setup.

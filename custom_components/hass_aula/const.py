@@ -29,6 +29,9 @@ CONF_AUTH_METHOD = "auth_method"
 CONF_IDENTITY = "identity"
 CONF_MITID_PASSWORD = "mitid_password"  # noqa: S105
 CONF_MITID_USERNAME = "mitid_username"
+# Log in through UniLogin's "MitID for private organisation", which it requires
+# for a MitID that is tied to a private organisation.
+CONF_PRIVATE_ORGANISATION = "private_organisation"
 CONF_TOKEN_CODE = "token_code"  # noqa: S105
 CONF_TOKEN_DATA = "token_data"  # noqa: S105
 CONF_WIDGETS = "widgets"
