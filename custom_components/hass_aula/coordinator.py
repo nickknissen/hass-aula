@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import functools
 from contextlib import asynccontextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
 from aula import (
@@ -17,7 +17,14 @@ from aula import (
     HttpRequestError,
 )
 from aula.const import WIDGET_BIBLIOTEKET, WIDGET_EASYIQ_WEEKPLAN
-from aula.models import Message, MessageThread, MUTask, MUWeeklyPerson, Notification
+from aula.models import (
+    Message,
+    MessageThread,
+    MUTask,
+    MUWeeklyPerson,
+    Notification,
+    PickupPerson,
+)
 from aula.widgets import EasyIQChildNotInPortal, EasyIQWrongChildSession
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -39,6 +46,7 @@ from .const import (
     MU_TASKS_POLL_INTERVAL,
     MU_UGEPLAN_POLL_INTERVAL,
     NOTIFICATIONS_POLL_INTERVAL,
+    PICKUP_RESPONSIBLES_INTERVAL,
     PRESENCE_PLAN_DAYS,
     PRESENCE_POLL_INTERVAL,
     TRANSIENT_FAILURE_TOLERANCE,
@@ -159,7 +167,7 @@ def _tolerate_transient_failures[DataT](
 
 def _get_child_widget_id(child: Child) -> str:
     """Get the widget user ID for a child from its raw data."""
-    # TODO(aula-package): Child does not expose userId as a public field.  # noqa: TD003, FIX002, E501
+    # TODO(aula-package): Child does not expose userId as a public field.  # noqa: TD003, FIX002
     # Add Child.user_id to the aula package, then replace this _raw access.
     raw = child._raw  # noqa: SLF001
     if raw:
@@ -170,18 +178,29 @@ def _get_child_widget_id(child: Child) -> str:
 class _PresenceChildData:
     """Presence data for a single child: today's overview and the days planned ahead."""
 
-    __slots__ = ("overview", "planned_days", "self_decider_end", "self_decider_start")
+    __slots__ = (
+        "activity_type",
+        "overview",
+        "pickup_responsibles",
+        "planned_days",
+        "self_decider_end",
+        "self_decider_start",
+    )
 
     def __init__(
         self,
         overview: DailyOverview | None,
         planned_days: list[DayTemplate],
         today: date,
+        pickup_responsibles: list[str] | None = None,
     ) -> None:
         self.overview = overview
         self.planned_days = planned_days
+        self.pickup_responsibles = pickup_responsibles
+        planned = _todays_plan(planned_days, today)
+        self.activity_type = _activity_name(planned.activity_type if planned else None)
         self.self_decider_start, self.self_decider_end = _self_decider_window(
-            planned_days, today
+            planned, overview
         )
 
 
@@ -210,6 +229,10 @@ class AulaPresenceCoordinator(
         self.client = client
         self.profile = profile
         self.token_manager = token_manager
+        # Who may pick each child up, as the Aula app lists them; read again at
+        # most every PICKUP_RESPONSIBLES_INTERVAL, since it rarely changes.
+        self._pickup: dict[int, list[str]] | None = None
+        self._pickup_read: datetime | None = None
 
     @_tolerate_transient_failures
     async def _async_update_data(self) -> dict[int, _PresenceChildData]:
@@ -228,19 +251,65 @@ class AulaPresenceCoordinator(
                     to_date=today + timedelta(days=PRESENCE_PLAN_DAYS),
                 ),
             )
+            await self._read_pickup_responsibles(child_ids)
 
         days_by_child = day_templates_by_child(templates)
+        pickup = self._pickup or {}
 
         return {
             child.id: _PresenceChildData(
                 overview=overview,
                 planned_days=days_by_child.get(child.id, []),
                 today=today,
+                pickup_responsibles=pickup.get(child.id),
             )
             for child, overview in zip(
                 self.profile.children, overview_results, strict=False
             )
         }
+
+    async def _read_pickup_responsibles(self, child_ids: list[int]) -> None:
+        """
+        Read who may pick each child up, when the last reading is old.
+
+        A failed reading keeps the last one: the list is a convenience for
+        update_presence's exit_with, never a reason to fail today's presence.
+        """
+        now = dt_util.utcnow()
+        if (
+            self._pickup_read is not None
+            and now - self._pickup_read < PICKUP_RESPONSIBLES_INTERVAL
+        ):
+            return
+        try:
+            answers = await self.client.get_pickup_responsibles(child_ids)
+        except HttpRequestError as err:
+            LOGGER.debug("Could not read pickup responsibles: %s", err)
+            return
+        self._pickup = {
+            answer.uni_student_id: pickup_names(answer.persons) for answer in answers
+        }
+        self._pickup_read = now
+
+
+def pickup_names(persons: list[PickupPerson]) -> list[str]:
+    """
+    Name each person as update_presence's exit_with wants them.
+
+    A family member carries their relation, as the Aula app shows it
+    ("Værge Et (Far)"); a saved suggestion is its name. Empty names and
+    repeats are left out.
+    """
+    names: list[str] = []
+    for person in persons:
+        name = person.name.strip()
+        if not name:
+            continue
+        if person.relation:
+            name = f"{name} ({person.relation})"
+        if name not in names:
+            names.append(name)
+    return names
 
 
 def day_templates_by_child(
@@ -255,18 +324,47 @@ def day_templates_by_child(
     return result
 
 
-def _self_decider_window(
-    days: list[DayTemplate], today: date
-) -> tuple[str | None, str | None]:
-    """Return today's self-decider window, or no window on another kind of day."""
+def _todays_plan(days: list[DayTemplate], today: date) -> DayTemplate | None:
+    """
+    Return today's planned day.
+
+    A day changed for today alone comes back beside the repeating one it
+    overrides; the one for today alone is today's.
+    """
     today_iso = today.isoformat()
-    for day in days:
-        if (
-            day.by_date == today_iso
-            and day.activity_type == ActivityType.SELF_DECIDER.value
-        ):
-            return day.self_decider_start_time, day.self_decider_end_time
-    return None, None
+    todays = [day for day in days if day.by_date and day.by_date[:10] == today_iso]
+    once = [day for day in todays if (day.repeat_pattern or "never").lower() == "never"]
+    if once:
+        return once[0]
+    return todays[0] if todays else None
+
+
+def _activity_name(value: int | None) -> str | None:
+    """Name how the child leaves, as the update_presence action names it."""
+    try:
+        return ActivityType(value).name.lower() if value is not None else None
+    except ValueError:
+        return None
+
+
+def _self_decider_window(
+    planned: DayTemplate | None, overview: DailyOverview | None
+) -> tuple[str | None, str | None]:
+    """
+    Return today's self-decider window, or no window on another kind of day.
+
+    The day overview carries the window as it stands today, which is what the
+    Aula app shows; the planned day is the fallback.
+    """
+    if planned is not None and planned.activity_type != ActivityType.SELF_DECIDER.value:
+        return None, None
+    start = getattr(overview, "self_decider_start_time", None) if overview else None
+    end = getattr(overview, "self_decider_end_time", None) if overview else None
+    if isinstance(start, str) or isinstance(end, str):
+        return start, end
+    if planned is None:
+        return None, None
+    return planned.self_decider_start_time, planned.self_decider_end_time
 
 
 class AulaCalendarCoordinator(

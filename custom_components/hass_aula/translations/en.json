@@ -247,6 +247,16 @@
         }
       }
     },
+    "report_sick": {
+      "name": "Report sick",
+      "description": "Reports one or more children sick for today, or takes the report back. Aula has no sick report for another day.",
+      "fields": {
+        "sick": {
+          "name": "Sick",
+          "description": "On: report the child sick today. Off: take the report back."
+        }
+      }
+    },
     "get_thread_messages": {
       "name": "Get thread messages",
       "description": "Returns the full text of the messages in one thread. Thread IDs are listed in the \"messages\" attribute of the Latest messages sensor.",

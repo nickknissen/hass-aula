@@ -247,6 +247,16 @@
         }
       }
     },
+    "report_sick": {
+      "name": "Meld syg",
+      "description": "Melder et eller flere børn syge i dag, eller tager meldingen tilbage. Aula kan ikke melde syg for en anden dag.",
+      "fields": {
+        "sick": {
+          "name": "Syg",
+          "description": "Til: meld barnet syg i dag. Fra: tag meldingen tilbage."
+        }
+      }
+    },
     "get_thread_messages": {
       "name": "Hent beskeder i tråd",
       "description": "Returnerer den fulde tekst af beskederne i én tråd. Tråd-id'er findes i attributten \"messages\" på sensoren Seneste beskeder.",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from logging import Logger, getLogger
 
 from aula import ActivityType
@@ -47,12 +48,14 @@ AUTH_METHODS = [AUTH_METHOD_APP, AUTH_METHOD_TOKEN]
 TOKEN_CODE_LENGTH = 6
 
 SERVICE_UPDATE_PRESENCE = "update_presence"
+SERVICE_REPORT_SICK = "report_sick"
 SERVICE_GET_THREAD_MESSAGES = "get_thread_messages"
 SERVICE_MARK_THREAD_READ = "mark_thread_read"
 SERVICE_DOWNLOAD_ATTACHMENT = "download_attachment"
 SERVICE_CLEAR_ATTACHMENTS = "clear_attachments"
 
 ATTR_ACTIVITY_TYPE = "activity_type"
+ATTR_SICK = "sick"
 ATTR_ATTACHMENT_ID = "attachment_id"
 ATTR_COMMENT = "comment"
 ATTR_CONFIG_ENTRY_ID = "config_entry_id"
@@ -102,6 +105,8 @@ REPEAT_PATTERNS: dict[str, str] = {
 PRESENCE_POLL_INTERVAL = 300  # 5 minutes
 # Two weeks, so the next planned day is still in reach across a week's school break.
 PRESENCE_PLAN_DAYS = 14
+# Who may pick a child up changes rarely: read it at most this often.
+PICKUP_RESPONSIBLES_INTERVAL = timedelta(hours=1)
 NOTIFICATIONS_POLL_INTERVAL = 300  # 5 minutes
 CALENDAR_POLL_INTERVAL = 3600  # 60 minutes
 MESSAGES_POLL_INTERVAL = 1800  # 30 minutes
