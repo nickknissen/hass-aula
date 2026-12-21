@@ -105,8 +105,13 @@ Not detectable from hass-aula: the open live-session questions in `../aula/docs/
       the Aula id as before. A profile context without `data.userId` now skips the
       widgets with a warning instead of failing setup (`KeyError`). Branch
       `fix/widget-user-ids`
-- [ ] MU widget parser raises `AttributeError` / `KeyError` on an unexpected body, so HA
-      logs "unexpected error" instead of `UpdateFailed`
+- [x] MU widget parser raised `AttributeError` / `KeyError` on an unexpected body, so HA
+      logged "unexpected error". Fixed in aula PR nickknissen/aula#323
+      (`_parse_widget_records`: non-object body -> warning + `widget_body` report -> [];
+      a record that fails is skipped). Needs an aula release (1.31.0) and a pin bump.
+      Not changed: a dict body without `opgaver`/`personer` still reads as empty with no
+      warning, since we do not know if MU leaves the key out for an empty week. A
+      candidate for a report once we know.
 - [x] `.venv` had aula 1.27.0; now 1.30.0
 - Note: `../aula` was on `feat/scriptable-login` (v1.19.0+5); branch library work off an
   up-to-date `main`
