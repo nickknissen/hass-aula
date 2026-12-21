@@ -82,6 +82,7 @@ if TYPE_CHECKING:
     from datetime import date, datetime, time
 
     from aula import Attachment, AulaApiClient
+    from aula.models import DayTemplate
     from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse
     from homeassistant.helpers.device_registry import AnyDeviceEntry
     from homeassistant.util.json import JsonObjectType
@@ -389,15 +390,15 @@ async def _async_call_aula[T](
         ) from err
 
 
-async def _async_template_ids(
+async def _async_saved_days(
     client: AulaApiClient,
     child_ids: list[int],
     by_date: date,
-) -> dict[int, int]:
+) -> dict[int, DayTemplate]:
     """
-    Map child ID to the existing day-template ID for a date, when there is one.
+    Map child ID to the day template already saved for a date, when there is one.
 
-    Passing the existing ID makes Aula update that template instead of adding
+    Passing the saved template's ID makes Aula update it instead of adding
     another one for the same day.
     """
     templates = await client.get_presence_templates(
@@ -407,14 +408,14 @@ async def _async_template_ids(
     )
 
     target = by_date.isoformat()
-    result: dict[int, int] = {}
+    result: dict[int, DayTemplate] = {}
     for week_template in templates:
         profile = week_template.institution_profile
         if profile is None or profile.id is None:
             continue
         for day in week_template.day_templates:
             if day.id is not None and day.by_date and day.by_date[:10] == target:
-                result[profile.id] = day.id
+                result[profile.id] = day
 
     return result
 
@@ -428,24 +429,27 @@ async def _async_apply(
 
     async def operation(client: AulaApiClient) -> None:
         # Re-resolved on retry, so replaying the whole operation stays idempotent.
-        template_ids = await _async_template_ids(client, child_ids, update.by_date)
+        saved_days = await _async_saved_days(client, child_ids, update.by_date)
+
+        async def update_child(child_id: int) -> bool:
+            saved = saved_days.get(child_id)
+            kept_comment = saved.comment if saved else None
+            return await client.update_presence_template(
+                institution_profile_id=child_id,
+                by_date=update.by_date,
+                entry_time=update.entry_time,
+                exit_time=update.exit_time,
+                activity_type=update.activity_type,
+                exit_with=update.exit_with,
+                comment=update.comment if update.comment is not None else kept_comment,
+                template_id=saved.id if saved else None,
+                repeat_pattern=update.repeat_pattern,
+                expires_at=update.expires_at,
+                self_decider_end_time=update.self_decider_end_time,
+            )
+
         results = await asyncio.gather(
-            *(
-                client.update_presence_template(
-                    institution_profile_id=child_id,
-                    by_date=update.by_date,
-                    entry_time=update.entry_time,
-                    exit_time=update.exit_time,
-                    activity_type=update.activity_type,
-                    exit_with=update.exit_with,
-                    comment=update.comment,
-                    template_id=template_ids.get(child_id),
-                    repeat_pattern=update.repeat_pattern,
-                    expires_at=update.expires_at,
-                    self_decider_end_time=update.self_decider_end_time,
-                )
-                for child_id in child_ids
-            ),
+            *(update_child(child_id) for child_id in child_ids),
             return_exceptions=True,
         )
 

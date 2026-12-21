@@ -246,6 +246,65 @@ async def test_update_presence_reuses_existing_template_id(
     assert kwargs["template_id"] == 987
 
 
+def _saved_day(mock_aula_client: AsyncMock, comment: str) -> None:
+    """Give child 1 a saved day on 2026-08-11 with this comment."""
+    day = MagicMock()
+    day.id = 987
+    day.by_date = "2026-08-11T00:00:00"
+    day.comment = comment
+    profile = MagicMock()
+    profile.id = 1
+    week_template = MagicMock()
+    week_template.institution_profile = profile
+    week_template.day_templates = [day]
+    mock_aula_client.get_presence_templates = AsyncMock(return_value=[week_template])
+
+
+async def test_update_presence_keeps_the_saved_comment_when_none_is_given(
+    hass: HomeAssistant,
+    mock_aula_client: AsyncMock,
+) -> None:
+    """Leaving comment out sends the day's saved comment back unchanged."""
+    await _setup_integration(hass, mock_aula_client)
+    mock_aula_client.update_presence_template = AsyncMock(return_value=True)
+    _saved_day(mock_aula_client, comment="Tandlæge kl. 10")
+
+    await _call(
+        hass,
+        **{ATTR_DEVICE_ID: [_device_id(hass, 1)]},
+        entry_time="08:00:00",
+        exit_time="14:00:00",
+        date="2026-08-11",
+        exit_with="Mor",
+    )
+
+    kwargs = mock_aula_client.update_presence_template.await_args.kwargs
+    assert kwargs["comment"] == "Tandlæge kl. 10"
+
+
+async def test_update_presence_empty_comment_clears_the_saved_one(
+    hass: HomeAssistant,
+    mock_aula_client: AsyncMock,
+) -> None:
+    """An empty comment still clears the day's saved comment."""
+    await _setup_integration(hass, mock_aula_client)
+    mock_aula_client.update_presence_template = AsyncMock(return_value=True)
+    _saved_day(mock_aula_client, comment="Tandlæge kl. 10")
+
+    await _call(
+        hass,
+        **{ATTR_DEVICE_ID: [_device_id(hass, 1)]},
+        entry_time="08:00:00",
+        exit_time="14:00:00",
+        date="2026-08-11",
+        exit_with="Mor",
+        comment="",
+    )
+
+    kwargs = mock_aula_client.update_presence_template.await_args.kwargs
+    assert kwargs["comment"] == ""
+
+
 async def test_update_presence_multiple_children(
     hass: HomeAssistant,
     mock_aula_client: AsyncMock,
