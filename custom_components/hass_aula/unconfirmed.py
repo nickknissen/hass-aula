@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import HomeAssistant, callback
@@ -15,10 +16,21 @@ from .const import DOMAIN, ISSUES_URL
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from aula import UnconfirmedShape
     from homeassistant.config_entries import ConfigEntry
 
 STORAGE_VERSION = 1
+
+type Report = tuple[str, dict[str, Any]]
+"""A kind of unconfirmed shape, and a sample the aula package's ``shareable`` built."""
+
+
+class LocalKind(StrEnum):
+    """Unconfirmed shapes only the integration meets; aula reports the rest."""
+
+    ACTIVITY_TYPE = "activity_type"
+    """A planned day whose activity type ``ActivityType`` does not know."""
+    WIDGET_CHILD_MATCH = "widget_child_match"
+    """A widget row whose name is not exactly the name of one of the children."""
 
 
 def _store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
@@ -59,16 +71,15 @@ class UnconfirmedShapes:
             self._shapes = data.get("shapes", {})
         self._async_update_issue()
 
-    async def async_record(self, shapes: Iterable[UnconfirmedShape]) -> None:
+    async def async_record(self, reports: Iterable[Report]) -> None:
         """Keep the first sample of each kind not kept yet."""
         new = False
-        for shape in shapes:
-            kind = str(shape.kind)
+        for kind, sample in reports:
             if kind in self._shapes:
                 continue
             self._shapes[kind] = {
                 "first_seen": dt_util.utcnow().isoformat(),
-                "sample": shape.sample,
+                "sample": sample,
             }
             new = True
         if not new:
