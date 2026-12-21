@@ -145,6 +145,12 @@
       }
     }
   },
+  "issues": {
+    "unconfirmed_shape": {
+      "title": "Hjælp med at bekræfte, hvordan Aula-integrationen læser Aula",
+      "description": "Aula sendte noget for {account} i en form, integrationen ikke har set fra en rigtig konto før ({kinds}). Integrationen virker stadig, men det, den viser for den del, kan være forkert.\n\nDu kan hjælpe: Hent integrationens diagnosticering, og vedhæft den til et issue. Den indeholder et udsnit af det, Aula sendte. Udsnittet beholder feltnavne, koder, antal og Aulas egne formuleringer og udelader navne, beskeder, anden tekst og id'er. Resten af diagnosticeringen udelader også navne og id'er, men viser dagens status, sted og tidspunkter for komme og gå.\n\nDu kan se bort fra dette. Det forsvinder også, når integrationen bliver opdateret."
+    }
+  },
   "exceptions": {
     "auth_failed": {
       "message": "Godkendelse med Aula mislykkedes. Godkend venligst igen."

@@ -150,7 +150,9 @@ rules:
     comment: Reconfigure step allows changing MitID username.
   repair-issues:
     status: done
-    comment: Repair issues for reauth and child removal.
+    comment: >-
+      Repair issues for reauth and child removal, and one that asks the user to report
+      what Aula sent in an unconfirmed shape.
   stale-devices:
     status: done
     comment: Devices for removed children are cleaned up on setup.

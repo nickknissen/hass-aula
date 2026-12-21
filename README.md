@@ -602,6 +602,11 @@ on the third.
 - Check Home Assistant logs for connection or rate limit errors
 - Aula may be temporarily unavailable — the integration will retry automatically
 
+**A repair asks you to help confirm how the integration reads Aula**
+- Aula sent something in a form the integration has not seen from a real account before, such as an unknown presence status. The integration keeps working, but that part may show wrong.
+- To help, download the diagnostics (**Settings → Devices & Services → Aula → ⋮ → Download diagnostics**) and attach them to an [issue](https://github.com/nickknissen/hass-aula/issues). They hold a sample of what Aula sent, with field names, codes and counts but without names, messages or ids.
+- You can also ignore it. It goes away when the integration is updated.
+
 ---
 
 ## Development

@@ -15,6 +15,7 @@ from aula import (
     CalendarEvent,
     DailyOverview,
     HttpRequestError,
+    collect_unconfirmed,
 )
 from aula.const import WIDGET_BIBLIOTEKET, WIDGET_EASYIQ_WEEKPLAN
 from aula.models import (
@@ -72,6 +73,7 @@ if TYPE_CHECKING:
 
     from .data import AulaConfigEntry
     from .token_manager import AulaTokenManager
+    from .unconfirmed import UnconfirmedShapes
 
 
 @asynccontextmanager
@@ -129,9 +131,27 @@ async def _async_rebuild_after_rejection(
 
 
 class _TransientFailureTolerance:
-    """Mixin holding the consecutive transient failure counter."""
+    """
+    Mixin holding the consecutive transient failure counter.
+
+    It also holds where a poll keeps what Aula sent in an unconfirmed shape; setup
+    sets it before the first refresh.
+    """
 
     _transient_failures: int = 0
+    unconfirmed: UnconfirmedShapes | None = None
+
+
+async def _collecting_unconfirmed[DataT](
+    self: Any, func: Callable[[Any], Coroutine[Any, Any, DataT]]
+) -> DataT:
+    """Run one poll, and keep what it met in an unconfirmed shape even if it fails."""
+    with collect_unconfirmed() as found:
+        try:
+            return await func(self)
+        finally:
+            if found and self.unconfirmed is not None:
+                await self.unconfirmed.async_record(found)
 
 
 def _tolerate_transient_failures[DataT](
@@ -142,7 +162,7 @@ def _tolerate_transient_failures[DataT](
     @functools.wraps(func)
     async def _wrapper(self: Any) -> DataT:
         try:
-            data = await func(self)
+            data = await _collecting_unconfirmed(self, func)
         except UpdateFailed as err:
             # Only a success resets the count, so a long outage stays unavailable.
             self._transient_failures += 1

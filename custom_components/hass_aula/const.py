@@ -24,6 +24,8 @@ LOGGER: Logger = getLogger(__package__)
 
 DOMAIN = "hass_aula"
 
+ISSUES_URL = "https://github.com/nickknissen/hass-aula/issues"
+
 EVENT_NOTIFICATION = "hass_aula_notification"
 
 CONF_AUTH_METHOD = "auth_method"

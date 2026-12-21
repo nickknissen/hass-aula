@@ -134,4 +134,8 @@ async def async_get_config_entry_diagnostics(
     if widgets:
         result["widgets"] = widgets
 
+    # Samples of what Aula sent in a shape not yet confirmed, kept after the poll that
+    # met them. The aula package built them without names, text or ids.
+    result["unconfirmed"] = runtime_data.unconfirmed.as_dict()
+
     return result
