@@ -526,3 +526,37 @@ async def test_mu_tasks_absent_without_either_widget(
     await hass.async_block_till_done()
 
     assert entry.runtime_data.mu_tasks_coordinator is None
+
+
+async def test_widgets_are_skipped_when_the_profile_context_names_no_guardian(
+    hass: HomeAssistant,
+    mock_aula_client: AsyncMock,
+) -> None:
+    """Without data.userId there is no widget session; the rest still loads."""
+    mock_aula_client.get_profile_context = AsyncMock(return_value={"data": {}})
+    entry = make_widget_config_entry(widgets=[WIDGET_MEEBOOK])
+    entry.add_to_hass(hass)
+
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.runtime_data.meebook_coordinator is None
+
+
+async def test_a_child_without_a_unilogin_is_filtered_by_its_aula_id(
+    hass: HomeAssistant,
+    mock_aula_client: AsyncMock,
+) -> None:
+    child = mock_child()
+    child.user_id = None
+    mock_aula_client.get_profile = AsyncMock(return_value=mock_profile([child]))
+    entry = make_widget_config_entry(widgets=[WIDGET_MEEBOOK])
+    entry.add_to_hass(hass)
+
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coordinator = entry.runtime_data.meebook_coordinator
+    assert coordinator is not None
+    assert coordinator.widget_context.child_filter == [str(child.id)]

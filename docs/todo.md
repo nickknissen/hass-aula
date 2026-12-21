@@ -34,7 +34,10 @@ raises the repair issue and adds the samples to diagnostics.
 ## Open questions
 
 - [x] Sample rule: decided 2026-12-21, see Decisions.
-- [ ] Fix the two bugs below in a separate PR first?
+- [x] Fix the two bugs below: yes, decided 2026-12-21 (after #197), one PR per repo.
+- [ ] hass-aula release: held until both bug fixes are in. Unreleased on `main` since
+      v1.10.0 is more than this feature (#188 pick-up and report_sick, #178 refresh
+      tokens, #194, dependency bumps); confirm with the user before releasing.
 
 ## Plan
 
@@ -60,7 +63,7 @@ raises the repair issue and adds the samples to diagnostics.
 - [x] `async_remove_entry` removes the store and issue
 - [x] README troubleshooting entry; tests in `tests/test_unconfirmed.py`
 - [x] Open the PR: nickknissen/hass-aula#196 (merged 2026-12-21)
-- [x] hass-side checks, branch `feat/unconfirmed-local-checks`: `LocalKind` in
+- [x] hass-side checks, PR #197 (merged 2026-12-21): `LocalKind` in
       `unconfirmed.py`; coordinators call `self._report_unconfirmed(kind, sample)`, which
       the poll records with aula's reports. `activity_type` (sample: the value and the day
       through aula's `shareable`) and `widget_child_match` (`matched` none/partial, source
@@ -98,8 +101,10 @@ Not detectable from hass-aula: the open live-session questions in `../aula/docs/
 
 ## Bugs found along the way
 
-- [ ] `coordinator.py` ~169–175 reads `child._raw["userId"]`; `Child.user_id` exists in
-      aula 1.28.1. A missing key raises an uncaught `KeyError`
+- [x] `coordinator.py` read `child._raw["userId"]`; now `Child.user_id`, falling back to
+      the Aula id as before. A profile context without `data.userId` now skips the
+      widgets with a warning instead of failing setup (`KeyError`). Branch
+      `fix/widget-user-ids`
 - [ ] MU widget parser raises `AttributeError` / `KeyError` on an unexpected body, so HA
       logs "unexpected error" instead of `UpdateFailed`
 - [x] `.venv` had aula 1.27.0; now 1.30.0
