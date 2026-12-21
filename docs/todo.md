@@ -59,10 +59,16 @@ raises the repair issue and adds the samples to diagnostics.
 - [x] Samples in `diagnostics.py` under `unconfirmed`
 - [x] `async_remove_entry` removes the store and issue
 - [x] README troubleshooting entry; tests in `tests/test_unconfirmed.py`
-- [x] Open the PR: nickknissen/hass-aula#196
-- [ ] Next PR: checks only hass-aula can make: `activity_type`, `widget_child_match`,
-      `notification` (hass-side kinds; the store keys kinds by string, so they need no
-      aula change)
+- [x] Open the PR: nickknissen/hass-aula#196 (merged 2026-12-21)
+- [x] hass-side checks, branch `feat/unconfirmed-local-checks`: `LocalKind` in
+      `unconfirmed.py`; coordinators call `self._report_unconfirmed(kind, sample)`, which
+      the poll records with aula's reports. `activity_type` (sample: the value and the day
+      through aula's `shareable`) and `widget_child_match` (`matched` none/partial, source
+      = coordinator name, names as word lengths only)
+- [ ] `notification` moved to aula: the missing-id fallback is inside
+      `Notification.from_dict`, so only aula sees the payload. The captured shape
+      (aula test `test_notification_android_fields_are_mapped`) uses `notificationId`,
+      `notificationArea`, `triggered`, `expires`, `postTitle`
 
 ## Kinds (candidates)
 
@@ -70,7 +76,7 @@ Detectable while polling:
 
 - [x] (aula#316) `presence_status`: status outside 0–9 (`daily_overview.py`); 9 `NOT_ARRIVED` never
       seen on web. Today: warning, sensor shows unknown
-- [ ] `activity_type`: day plan activity outside 0–4 (`coordinator.py` ~344, `calendar.py`
+- [x] (hass) `activity_type`: day plan activity outside 0–4 (`coordinator.py` ~344, `calendar.py`
       ~88). Today: day silently dropped from the presence calendar
 - [ ] `presence_flags`: `is_default_*` / `selfDecider*` missing. Today: placeholder
       06:30/23:59 shown as real times
@@ -79,7 +85,7 @@ Detectable while polling:
       `"unknown"` collapse in the new-notification check
 - [x] (aula#316) `message_type`: thread preview keeps only `Message` / `MessageEdited`
 - [x] (aula#316) `widget_body`: EasyIQ envelope, Meebook/Huskelisten error bodies, MU body
-- [ ] `widget_child_match`: widget rows matched to children by display name; misses dropped
+- [x] (hass) `widget_child_match`: widget rows matched to children by display name; misses dropped
 
 Only on user action (record the reply when the action runs):
 

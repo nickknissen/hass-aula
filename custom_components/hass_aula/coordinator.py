@@ -26,6 +26,7 @@ from aula.models import (
     Notification,
     PickupPerson,
 )
+from aula.models.unconfirmed import shareable
 from aula.widgets import EasyIQChildNotInPortal, EasyIQWrongChildSession
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -61,6 +62,7 @@ from .data import (
     MessagesData,
     WidgetContext,
 )
+from .unconfirmed import LocalKind
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Coroutine
@@ -73,7 +75,7 @@ if TYPE_CHECKING:
 
     from .data import AulaConfigEntry
     from .token_manager import AulaTokenManager
-    from .unconfirmed import UnconfirmedShapes
+    from .unconfirmed import Report, UnconfirmedShapes
 
 
 @asynccontextmanager
@@ -140,18 +142,26 @@ class _TransientFailureTolerance:
 
     _transient_failures: int = 0
     unconfirmed: UnconfirmedShapes | None = None
+    _met_here: list[Report]
+
+    def _report_unconfirmed(self, kind: LocalKind, sample: dict[str, Any]) -> None:
+        """Report what this poll met in a shape only the integration can tell apart."""
+        self._met_here.append((kind, sample))
 
 
 async def _collecting_unconfirmed[DataT](
     self: Any, func: Callable[[Any], Coroutine[Any, Any, DataT]]
 ) -> DataT:
     """Run one poll, and keep what it met in an unconfirmed shape even if it fails."""
+    self._met_here = []
     with collect_unconfirmed() as found:
         try:
             return await func(self)
         finally:
-            if found and self.unconfirmed is not None:
-                await self.unconfirmed.async_record(found)
+            reports = [(str(shape.kind), shape.sample) for shape in found]
+            reports.extend(self._met_here)
+            if reports and self.unconfirmed is not None:
+                await self.unconfirmed.async_record(reports)
 
 
 def _tolerate_transient_failures[DataT](
@@ -183,6 +193,11 @@ def _tolerate_transient_failures[DataT](
         return data
 
     return _wrapper
+
+
+def _name_form(name: str) -> dict[str, Any]:
+    """Describe a name by its words' lengths, which say how two names differ."""
+    return {"word_lengths": [len(word) for word in name.split()]}
 
 
 def _get_child_widget_id(child: Child) -> str:
@@ -274,6 +289,7 @@ class AulaPresenceCoordinator(
             await self._read_pickup_responsibles(child_ids)
 
         days_by_child = day_templates_by_child(templates)
+        self._report_unknown_activity_types(days_by_child)
         pickup = self._pickup or {}
 
         return {
@@ -287,6 +303,22 @@ class AulaPresenceCoordinator(
                 self.profile.children, overview_results, strict=False
             )
         }
+
+    def _report_unknown_activity_types(
+        self, days_by_child: dict[int, list[DayTemplate]]
+    ) -> None:
+        """Report a planned day the calendar leaves out, its activity type unknown."""
+        for days in days_by_child.values():
+            for day in days:
+                if day.activity_type is None or _activity_name(day.activity_type):
+                    continue
+                self._report_unconfirmed(
+                    LocalKind.ACTIVITY_TYPE,
+                    {
+                        "activityType": shareable(day.activity_type, "activityType"),
+                        "day": shareable(day._raw),  # noqa: SLF001
+                    },
+                )
 
     async def _read_pickup_responsibles(self, child_ids: list[int]) -> None:
         """
@@ -603,15 +635,34 @@ class _AulaWidgetCoordinator[T](_TransientFailureTolerance, DataUpdateCoordinato
         }
 
     def _match_child(self, name: str) -> Child | None:
-        """Match a name string to a child, with partial-match fallback."""
+        """
+        Match a name string to a child, with partial-match fallback.
+
+        Anything but an exact match is reported: the link between a widget's name and
+        the child's name in Aula is inferred, and a miss drops the row.
+        """
         child = self._child_by_name.get(name)
         if child:
             return child
         # Fallback: partial match
         for child_name, child in self._child_by_name.items():
             if child_name in name or name in child_name:
+                self._report_child_match(name, matched="partial")
                 return child
+        self._report_child_match(name, matched="none")
         return None
+
+    def _report_child_match(self, name: str, *, matched: str) -> None:
+        """Report how a widget's name compares to the children's, by length only."""
+        self._report_unconfirmed(
+            LocalKind.WIDGET_CHILD_MATCH,
+            {
+                "source": self.name,
+                "matched": matched,
+                "name": _name_form(name),
+                "child_names": [_name_form(n) for n in self._child_by_name],
+            },
+        )
 
 
 class AulaLibraryCoordinator(
