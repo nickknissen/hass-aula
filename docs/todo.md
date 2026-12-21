@@ -59,7 +59,7 @@ raises the repair issue and adds the samples to diagnostics.
 - [x] Samples in `diagnostics.py` under `unconfirmed`
 - [x] `async_remove_entry` removes the store and issue
 - [x] README troubleshooting entry; tests in `tests/test_unconfirmed.py`
-- [ ] Open the PR
+- [x] Open the PR: nickknissen/hass-aula#196
 - [ ] Next PR: checks only hass-aula can make: `activity_type`, `widget_child_match`,
       `notification` (hass-side kinds; the store keys kinds by string, so they need no
       aula change)
