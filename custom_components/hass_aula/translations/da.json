@@ -155,6 +155,9 @@
     "action_failed": {
       "message": "Aula afviste anmodningen: {error}"
     },
+    "sick_report_refused": {
+      "message": "Aula tog ikke imod ændringen af dagens sygemelding. Institutionen lader måske ikke forældre sygemelde et barn."
+    },
     "entry_not_loaded": {
       "message": "Aula-kontoen \"{target}\" er ikke indlæst. Genindlæs integrationen og prøv igen."
     },
@@ -244,6 +247,16 @@
         "expires_at": {
           "name": "Udløber",
           "description": "Hvornår en gentagelse stopper. Standard er skoleårets afslutning."
+        }
+      }
+    },
+    "report_sick": {
+      "name": "Meld syg",
+      "description": "Melder et eller flere børn syge i dag, eller tager meldingen tilbage. Aula kan ikke melde syg for en anden dag.",
+      "fields": {
+        "sick": {
+          "name": "Syg",
+          "description": "Til: meld barnet syg i dag. Fra: tag meldingen tilbage."
         }
       }
     },

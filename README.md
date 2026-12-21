@@ -18,6 +18,7 @@ A Home Assistant integration for [Aula](https://www.aula.dk) — the Danish scho
 - **Presence plan** calendar with each child's planned drop-off and pick-up for the coming days, and who picks them up
 - **Notifications** — Fires a Home Assistant event for each new Aula notification, enabling automations to push alerts to your phone
 - **Set pick-up times** — The `hass_aula.update_presence` action writes planned drop-off/pick-up times back to Aula for one or more children at once
+- **Report sick** — The `hass_aula.report_sick` action reports a child sick for today, or takes the report back
 - **Multi-child support** — Each child gets their own device with a full set of entities
 - **Automatic re-authentication** — Prompts for re-login when your session expires
 
@@ -110,8 +111,10 @@ Attributes holding text from school, such as messages, notifications, homework, 
 | `entry_time` | Today's planned drop-off time. Empty when none is planned |
 | `exit_time` | Today's planned pick-up time. Empty when none is planned |
 | `exit_with` | Name of the person who picked up the child, as Aula records it |
-| `self_decider_start_time` | Start of today's self-decider window, from today's presence template. Empty on a day that is not a self-decider day |
+| `self_decider_start_time` | Start of today's self-decider window, as the day overview has it (what the Aula app shows); from today's presence template when the overview has none. Empty on a day that is not a self-decider day |
 | `self_decider_end_time` | End of that window |
+| `activity_type` | How the child leaves today: `picked_up_by`, `self_decider`, `send_home`, `go_home_with` or `drop_off_time`, as `update_presence` names them. A day changed for today alone wins over the repeating plan. Empty when nothing is planned today |
+| `pickup_responsibles` | Who may pick the child up, as the Aula app lists them: family with their relation (`Værge Et (Far)`) and saved suggestions by name, written as `update_presence`'s `exit_with` wants them. Read at most hourly; `null` until Aula has answered. |
 | `location` | Current reported location |
 | `sleep_intervals` | Naps as the institution registered them, e.g. `[{"id": 27707363, "startTime": "12:05:00", "endTime": "13:15:00"}]`. Mostly relevant for daycare. Passed through as delivered, so the keys are whatever the API sends |
 
@@ -316,6 +319,20 @@ automation:
           entry_time: "08:00"
           exit_time: "13:00"
           exit_with: "Nick Nissen (Far)"
+```
+
+### `hass_aula.report_sick`
+
+Reports one or more children sick for today, or takes the report back (`sick: false` sets them "not arrived", as the
+guardian dashboard does). Aula has no sick report for another day; use `update_presence` or a vacation for a planned
+absence. An institution can withhold sick reports from guardians, in which case Aula refuses the call.
+
+```yaml
+action: hass_aula.report_sick
+target:
+  device_id: abc123def456  # the child's device
+data:
+  sick: true
 ```
 
 ### `hass_aula.get_thread_messages`

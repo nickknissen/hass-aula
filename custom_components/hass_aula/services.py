@@ -21,6 +21,7 @@ from aula import (
     AulaAuthenticationError,
     DownloadTooLargeError,
     HttpRequestError,
+    PresenceState,
 )
 from aula.api_client import ThreadScanLimitError
 from homeassistant.components.media_source import generate_media_source_id
@@ -56,6 +57,7 @@ from .const import (
     ATTR_LIMIT,
     ATTR_REPEAT,
     ATTR_SELF_DECIDER_END_TIME,
+    ATTR_SICK,
     ATTR_THREAD_ID,
     DEFAULT_THREAD_MESSAGES,
     DOMAIN,
@@ -71,6 +73,7 @@ from .const import (
     SERVICE_DOWNLOAD_ATTACHMENT,
     SERVICE_GET_THREAD_MESSAGES,
     SERVICE_MARK_THREAD_READ,
+    SERVICE_REPORT_SICK,
     SERVICE_UPDATE_PRESENCE,
 )
 
@@ -103,6 +106,17 @@ UPDATE_PRESENCE_SCHEMA = vol.Schema(
         vol.Optional(ATTR_REPEAT, default=REPEAT_NEVER): vol.In(REPEAT_PATTERNS),
         vol.Optional(ATTR_EXPIRES_AT): cv.datetime,
         vol.Optional(ATTR_SELF_DECIDER_END_TIME): cv.time,
+    }
+)
+
+REPORT_SICK_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_AREA_ID, default=list): vol.All(cv.ensure_list, [cv.string]),
+        vol.Optional(ATTR_DEVICE_ID, default=list): vol.All(
+            cv.ensure_list, [cv.string]
+        ),
+        vol.Optional(ATTR_ENTITY_ID, default=list): cv.entity_ids,
+        vol.Required(ATTR_SICK): cv.boolean,
     }
 )
 
@@ -465,6 +479,29 @@ async def _async_update_presence(call: ServiceCall) -> None:
         await _async_apply(entry, child_ids, update)
 
 
+async def _async_report_sick(call: ServiceCall) -> None:
+    """
+    Handle the report_sick action: report today's sickness, or take it back.
+
+    Aula has no sick report for another day. Taking it back sets the child
+    "not arrived", as the portal's guardian dashboard does.
+    """
+    status = PresenceState.SICK if call.data[ATTR_SICK] else PresenceState.NOT_PRESENT
+    for entry, child_ids in _async_resolve_targets(call.hass, call):
+
+        async def report(client: AulaApiClient, ids: list[int] = child_ids) -> bool:
+            return await client.update_presence_status(ids, status)
+
+        if not await _async_call_aula(entry, report):
+            # Aula answers False when it refuses the change, for example when
+            # the institution does not let guardians report sick.
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="sick_report_refused",
+            )
+        await entry.runtime_data.presence_coordinator.async_request_refresh()
+
+
 def _isoformat(value: datetime | None) -> str | None:
     """Return a datetime as an ISO 8601 string."""
     return value.isoformat() if value is not None else None
@@ -700,6 +737,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_UPDATE_PRESENCE,
         _async_update_presence,
         schema=UPDATE_PRESENCE_SCHEMA,
+    )
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_REPORT_SICK,
+        _async_report_sick,
+        schema=REPORT_SICK_SCHEMA,
     )
     async_register_admin_service(
         hass,

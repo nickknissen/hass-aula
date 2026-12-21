@@ -155,6 +155,9 @@
     "action_failed": {
       "message": "Aula rejected the request: {error}"
     },
+    "sick_report_refused": {
+      "message": "Aula did not accept the change to today's sick report. The institution may not let guardians report a child sick."
+    },
     "entry_not_loaded": {
       "message": "The Aula account \"{target}\" is not loaded. Reload the integration and try again."
     },
@@ -244,6 +247,16 @@
         "expires_at": {
           "name": "Expires at",
           "description": "When a repeating entry stops. Defaults to the end of the school year."
+        }
+      }
+    },
+    "report_sick": {
+      "name": "Report sick",
+      "description": "Reports one or more children sick for today, or takes the report back. Aula has no sick report for another day.",
+      "fields": {
+        "sick": {
+          "name": "Sick",
+          "description": "On: report the child sick today. Off: take the report back."
         }
       }
     },

@@ -65,6 +65,18 @@ update_presence:
       selector:
         datetime:
 
+report_sick:
+  target:
+    entity:
+      integration: hass_aula
+      domain: sensor
+  fields:
+    sick:
+      required: true
+      example: true
+      selector:
+        boolean:
+
 # No "response" key: hassfest allows only fields/target/name/description. The
 # response is advertised by supports_response on the Python registration.
 get_thread_messages:
