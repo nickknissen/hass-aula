@@ -117,9 +117,13 @@ def _create_http_client(cookies: dict[str, str]) -> HttpxHttpClient:
 async def _build_widget_context(
     client: AulaApiClient, profile: Profile
 ) -> WidgetContext:
-    """Build the widget context from profile data."""
+    """Build the widget context from profile data, or raise ValueError without one."""
     profile_context = await client.get_profile_context()
-    session_uuid = str(profile_context["data"]["userId"])
+    data = profile_context.get("data")
+    session_uuid = data.get("userId") if isinstance(data, dict) else None
+    if not session_uuid:
+        msg = "the profile context does not name the guardian (data.userId)"
+        raise ValueError(msg)
 
     child_filter: list[str] = []
     institution_codes: set[str] = set()
@@ -132,7 +136,7 @@ async def _build_widget_context(
     return WidgetContext(
         child_filter=child_filter,
         institution_filter=sorted(institution_codes),
-        session_uuid=session_uuid,
+        session_uuid=str(session_uuid),
     )
 
 
@@ -147,7 +151,7 @@ async def _try_build_widget_context(
 
     try:
         return await _build_widget_context(client, profile)
-    except HttpRequestError as err:
+    except (HttpRequestError, ValueError) as err:
         LOGGER.warning("Failed to build widget context, skipping widgets: %s", err)
         return None
 

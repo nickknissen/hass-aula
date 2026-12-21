@@ -99,6 +99,7 @@ def mock_child(
     child.institution_code = f"inst_{child_id}"
     child.profile_id = profile_id
     child.profile_picture = ""
+    child.user_id = str(child_id * 1000)
     child._raw = {
         "id": child_id,
         "userId": str(child_id * 1000),

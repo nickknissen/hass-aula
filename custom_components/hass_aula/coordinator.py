@@ -201,13 +201,8 @@ def _name_form(name: str) -> dict[str, Any]:
 
 
 def _get_child_widget_id(child: Child) -> str:
-    """Get the widget user ID for a child from its raw data."""
-    # TODO(aula-package): Child does not expose userId as a public field.  # noqa: TD003, FIX002, E501
-    # Add Child.user_id to the aula package, then replace this _raw access.
-    raw = child._raw  # noqa: SLF001
-    if raw:
-        return str(raw["userId"])
-    return str(child.id)
+    """Get the widget user ID for a child: its UniLogin, else its Aula id."""
+    return child.user_id or str(child.id)
 
 
 class _PresenceChildData:
