@@ -28,6 +28,7 @@ if TYPE_CHECKING:
         AulaPresenceCoordinator,
     )
     from .token_manager import AulaTokenManager
+    from .unconfirmed import UnconfirmedShapes
 
 type AulaConfigEntry = ConfigEntry[AulaRuntimeData]
 
@@ -109,6 +110,7 @@ class AulaRuntimeData:
     calendar_coordinator: AulaCalendarCoordinator
     notifications_coordinator: AulaNotificationsCoordinator
     messages_coordinator: AulaMessagesCoordinator
+    unconfirmed: UnconfirmedShapes
     library_coordinator: AulaLibraryCoordinator | None = None
     mu_tasks_coordinator: AulaMUTasksCoordinator | None = None
     mu_ugeplan_coordinator: AulaMUUgeplanCoordinator | None = None

@@ -54,6 +54,7 @@ from .coordinator import (
 from .data import AulaRuntimeData, WidgetContext
 from .services import async_setup_services
 from .token_manager import AulaTokenManager
+from .unconfirmed import UnconfirmedShapes, async_remove_unconfirmed
 
 if TYPE_CHECKING:
     from aula import AulaApiClient, Profile
@@ -326,27 +327,34 @@ async def async_setup_entry(
             hass, entry, client, profile, widget_context, token_manager
         )
 
-    # First refresh all coordinators in parallel
-    first_refreshes = [
-        presence_coordinator.async_config_entry_first_refresh(),
-        calendar_coordinator.async_config_entry_first_refresh(),
-        notifications_coordinator.async_config_entry_first_refresh(),
-        messages_coordinator.async_config_entry_first_refresh(),
-    ]
-    first_refreshes.extend(
-        coord.async_config_entry_first_refresh()
-        for coord in (
-            wc.library,
-            wc.mu_tasks,
-            wc.mu_ugeplan,
-            wc.easyiq,
-            wc.meebook,
-            wc.huskelisten,
-        )
-        if coord
-    )
+    unconfirmed = UnconfirmedShapes(hass, entry)
+    await unconfirmed.async_load()
 
-    await asyncio.gather(*first_refreshes)
+    coordinators = [
+        presence_coordinator,
+        calendar_coordinator,
+        notifications_coordinator,
+        messages_coordinator,
+        *(
+            coord
+            for coord in (
+                wc.library,
+                wc.mu_tasks,
+                wc.mu_ugeplan,
+                wc.easyiq,
+                wc.meebook,
+                wc.huskelisten,
+            )
+            if coord
+        ),
+    ]
+    for coord in coordinators:
+        coord.unconfirmed = unconfirmed
+
+    # First refresh all coordinators in parallel
+    await asyncio.gather(
+        *(coord.async_config_entry_first_refresh() for coord in coordinators)
+    )
 
     entry.runtime_data = AulaRuntimeData(
         client=client,
@@ -356,6 +364,7 @@ async def async_setup_entry(
         calendar_coordinator=calendar_coordinator,
         notifications_coordinator=notifications_coordinator,
         messages_coordinator=messages_coordinator,
+        unconfirmed=unconfirmed,
         library_coordinator=wc.library,
         mu_tasks_coordinator=wc.mu_tasks,
         mu_ugeplan_coordinator=wc.mu_ugeplan,
@@ -380,6 +389,14 @@ async def async_unload_entry(
     if unload_ok and (runtime_data := getattr(entry, "runtime_data", None)):
         await runtime_data.client.close()
     return unload_ok
+
+
+async def async_remove_entry(
+    hass: HomeAssistant,
+    entry: AulaConfigEntry,
+) -> None:
+    """Delete the entry's samples of unconfirmed shapes and its repair issue."""
+    await async_remove_unconfirmed(hass, entry.entry_id)
 
 
 def _async_remove_stale_devices(

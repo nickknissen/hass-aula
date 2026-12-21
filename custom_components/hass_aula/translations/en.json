@@ -145,6 +145,12 @@
       }
     }
   },
+  "issues": {
+    "unconfirmed_shape": {
+      "title": "Help confirm how the Aula integration reads Aula",
+      "description": "Aula sent something for {account} in a form the integration has not seen from a real account before ({kinds}). The integration keeps working, but what it shows for that part may be wrong.\n\nYou can help: download the integration's diagnostics and attach them to an issue. They hold a sample of what Aula sent. The sample keeps field names, codes, counts and Aula's own wording, and leaves out names, messages, other text and ids. The rest of the diagnostics leaves out names and ids too, but shows today's presence status, location and check-in and check-out times.\n\nYou can ignore this. It also goes away when the integration is updated."
+    }
+  },
   "exceptions": {
     "auth_failed": {
       "message": "Authentication with Aula failed. Please re-authenticate."
