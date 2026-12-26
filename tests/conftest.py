@@ -231,6 +231,8 @@ def mock_calendar_event(
     substitute_names: list[str] | None = None,
     event_type: str = "lesson",
     profiles: list[int] | None = None,
+    *,
+    is_cancelled: bool = False,
 ) -> MagicMock:
     """
     Create a mock CalendarEvent object.
@@ -262,6 +264,7 @@ def mock_calendar_event(
     )
     event.belongs_to_profiles = profiles if profiles is not None else [belongs_to]
     event.event_type = event_type
+    event.is_cancelled = is_cancelled
     return event
 
 
@@ -588,6 +591,7 @@ def mock_aula_client() -> Generator[AsyncMock]:
         client.get_daily_overview = AsyncMock(return_value=mock_daily_overview())
         client.get_presence_templates = AsyncMock(return_value=[])
         client.get_pickup_responsibles = AsyncMock(return_value=[])
+        client.get_closed_days = AsyncMock(return_value=[])
         # Like aula, answer with a list for every requested child.
         client.get_calendar_events_by_child = AsyncMock(
             side_effect=lambda child_ids, _start, _end: {

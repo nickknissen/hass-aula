@@ -6,7 +6,9 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock
 
-from aula import ActivityType, AulaRejectedError, HttpRequestError
+import pytest
+from aula import ActivityType, AulaConnectionError, AulaRejectedError, HttpRequestError
+from aula.models import ClosedDay
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
@@ -323,21 +325,23 @@ def test_convert_event_names_every_teacher() -> None:
         teacher_names=["Laerer 1", "Laerer 2"],
     )
 
-    assert "Teachers: Laerer 1, Laerer 2" in _convert_event(event).description
+    assert (
+        "Teachers: Laerer 1, Laerer 2" in _convert_event(event, "cancelled").description
+    )
 
 
 def test_convert_event_uses_singular_label_for_one_teacher() -> None:
     """A lesson with one adult still reads naturally."""
     event = mock_calendar_event(teacher_name="Mr. Smith")
 
-    assert "Teacher: Mr. Smith" in _convert_event(event).description
+    assert "Teacher: Mr. Smith" in _convert_event(event, "cancelled").description
 
 
 def test_convert_event_falls_back_to_the_singular_field() -> None:
     """An event carrying no name list still names its teacher."""
     event = mock_calendar_event(teacher_name="Mr. Smith", teacher_names=[])
 
-    assert "Teacher: Mr. Smith" in _convert_event(event).description
+    assert "Teacher: Mr. Smith" in _convert_event(event, "cancelled").description
 
 
 def test_convert_event_names_every_substitute() -> None:
@@ -349,7 +353,10 @@ def test_convert_event_names_every_substitute() -> None:
         substitute_names=["Mr. Brown", "Ms. Green"],
     )
 
-    assert "Substitutes: Mr. Brown, Ms. Green" in _convert_event(event).description
+    assert (
+        "Substitutes: Mr. Brown, Ms. Green"
+        in _convert_event(event, "cancelled").description
+    )
 
 
 def test_convert_event_omits_substitutes_when_not_flagged() -> None:
@@ -360,14 +367,14 @@ def test_convert_event_omits_substitutes_when_not_flagged() -> None:
         substitute_names=["Mr. Brown"],
     )
 
-    assert "Substitute" not in _convert_event(event).description
+    assert "Substitute" not in _convert_event(event, "cancelled").description
 
 
 def test_convert_event_without_any_teacher_has_no_description() -> None:
     """An event with nothing to describe gets no description at all."""
     event = mock_calendar_event(teacher_name=None, location=None)
 
-    assert _convert_event(event).description is None
+    assert _convert_event(event, "cancelled").description is None
 
 
 async def _setup(hass: HomeAssistant) -> None:
@@ -583,3 +590,173 @@ async def test_presence_plan_does_not_ask_aula_for_past_weeks(
 
     assert events == []
     mock_aula_client.get_presence_templates.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("language", "entity_id", "title"),
+    [
+        ("en", "calendar.test_child_school_calendar", "Dansk (cancelled)"),
+        ("da", "calendar.test_child_skolekalender", "Dansk (aflyst)"),
+    ],
+)
+async def test_calendar_marks_a_cancelled_lesson(
+    hass: HomeAssistant,
+    mock_aula_client: AsyncMock,
+    freezer: FrozenDateTimeFactory,
+    language: str,
+    entity_id: str,
+    title: str,
+) -> None:
+    """A cancelled lesson keeps its place, with a title that says so."""
+    freezer.move_to("2024-01-15T08:00:00+00:00")
+    hass.config.language = language
+    mock_aula_client.get_calendar_events_by_child = AsyncMock(
+        return_value={1: [mock_calendar_event(title="Dansk", is_cancelled=True)]}
+    )
+    await _setup(hass)
+
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.attributes["message"] == title
+    start = datetime(2024, 1, 15, tzinfo=UTC)
+    events = await _get_presence_plan(
+        hass, start, start + timedelta(days=1), entity_id=entity_id
+    )
+    assert [e["summary"] for e in events] == [title]
+
+
+async def test_calendar_state_prefers_the_lesson_held_over_the_cancelled_one(
+    hass: HomeAssistant,
+    mock_aula_client: AsyncMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Of two lessons at the same time, the state shows the one that is held."""
+    freezer.move_to("2024-01-15T09:30:00+00:00")
+    mock_aula_client.get_calendar_events_by_child = AsyncMock(
+        return_value={
+            1: [
+                mock_calendar_event(event_id=1, title="Dansk", is_cancelled=True),
+                mock_calendar_event(event_id=2, title="Idræt"),
+            ]
+        }
+    )
+    await _setup(hass)
+
+    state = hass.states.get("calendar.test_child_school_calendar")
+    assert state is not None
+    assert (state.state, state.attributes["message"]) == ("on", "Idræt")
+
+
+def _closed(first: date, last: date, name: str = "Vinterferie") -> ClosedDay:
+    return ClosedDay(
+        institution_code="inst_1", start_date=first, end_date=last, name=name
+    )
+
+
+async def test_presence_plan_shows_a_closed_period_in_place_of_its_planned_days(
+    hass: HomeAssistant,
+    mock_aula_client: AsyncMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Planned days on the first and last closed day give way to one all-day event."""
+    tz = dt_util.get_default_time_zone()
+    freezer.move_to(datetime(2024, 1, 15, 7, 0, tzinfo=tz))
+    mock_aula_client.get_closed_days = AsyncMock(
+        return_value=[
+            _closed(date(2024, 1, 16), date(2024, 1, 18)),
+            _closed(date(2024, 1, 20), date(2024, 1, 20), name=""),
+            # Dates Home Assistant would refuse.
+            _closed(date(2024, 1, 21), date(2024, 1, 19)),
+        ]
+    )
+    mock_aula_client.get_presence_templates = AsyncMock(
+        return_value=[
+            mock_presence_week(
+                1,
+                [
+                    mock_day_template(f"2024-01-{day}", ActivityType.SEND_HOME)
+                    for day in range(15, 20)
+                ],
+            )
+        ]
+    )
+    await _setup(hass)
+    start = datetime(2024, 1, 15, tzinfo=tz)
+
+    events = await _get_presence_plan(hass, start, start + timedelta(days=7))
+
+    assert [(e["summary"], e["start"][:10], e["end"][:10]) for e in events] == [
+        ("Sent home", "2024-01-15", "2024-01-15"),
+        ("Closed: Vinterferie", "2024-01-16", "2024-01-19"),
+        ("Sent home", "2024-01-19", "2024-01-19"),
+        ("Closed", "2024-01-20", "2024-01-21"),
+    ]
+
+
+async def test_presence_plan_state_is_the_closed_period_for_that_institution_only(
+    hass: HomeAssistant,
+    mock_aula_client: AsyncMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A closed school does not close the plan of a sibling at another one."""
+    tz = dt_util.get_default_time_zone()
+    freezer.move_to(datetime(2024, 1, 15, 9, 0, tzinfo=tz))
+    mock_aula_client.get_profile = AsyncMock(
+        return_value=mock_profile([mock_child(1), mock_child(2, name="Second Child")])
+    )
+    mock_aula_client.get_closed_days = AsyncMock(
+        return_value=[_closed(date(2024, 1, 15), date(2024, 1, 19))]
+    )
+    day = mock_day_template("2024-01-15", ActivityType.SEND_HOME)
+    mock_aula_client.get_presence_templates = AsyncMock(
+        return_value=[mock_presence_week(1, [day]), mock_presence_week(2, [day])]
+    )
+    await _setup(hass)
+
+    messages = [
+        hass.states.get(entity_id).attributes["message"]
+        for entity_id in (PRESENCE_PLAN, "calendar.second_child_presence_plan")
+    ]
+    assert messages == ["Closed: Vinterferie", "Sent home"]
+    mock_aula_client.get_closed_days.assert_awaited_once_with(["inst_1", "inst_2"])
+
+
+async def test_closed_days_failing_keep_the_plan_and_are_read_hourly(
+    hass: HomeAssistant,
+    mock_aula_client: AsyncMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A failed reading keeps the last one and waits the hour like any other."""
+    tz = dt_util.get_default_time_zone()
+    freezer.move_to(datetime(2024, 1, 15, 9, 0, tzinfo=tz))
+    mock_aula_client.get_closed_days = AsyncMock(
+        side_effect=AulaConnectionError("down")
+    )
+    day = mock_day_template("2024-01-15", ActivityType.SEND_HOME)
+    mock_aula_client.get_presence_templates = AsyncMock(
+        return_value=[mock_presence_week(1, [day])]
+    )
+    entry = make_config_entry()
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data.presence_coordinator
+
+    async def message_after(wait: timedelta) -> str:
+        freezer.tick(wait)
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+        message: str = hass.states.get(PRESENCE_PLAN).attributes["message"]
+        return message
+
+    closed = AsyncMock(return_value=[_closed(date(2024, 1, 15), date(2024, 1, 19))])
+    mock_aula_client.get_closed_days = closed
+    assert await message_after(timedelta(minutes=5)) == "Sent home"
+    closed.assert_not_awaited()
+    assert await message_after(timedelta(hours=1)) == "Closed: Vinterferie"
+
+    mock_aula_client.get_closed_days = AsyncMock(
+        side_effect=AulaConnectionError("down")
+    )
+    assert await message_after(timedelta(hours=1)) == "Closed: Vinterferie"
+    mock_aula_client.get_closed_days.assert_awaited_once()

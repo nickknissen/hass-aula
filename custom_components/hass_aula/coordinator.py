@@ -19,6 +19,7 @@ from aula import (
 )
 from aula.const import WIDGET_BIBLIOTEKET, WIDGET_EASYIQ_WEEKPLAN
 from aula.models import (
+    ClosedDay,
     Message,
     MessageThread,
     MUTask,
@@ -35,6 +36,7 @@ from homeassistant.util import dt as dt_util
 from .const import (
     AULA_AUTHORIZATION_DENIED,
     CALENDAR_POLL_INTERVAL,
+    CLOSED_DAYS_INTERVAL,
     DOMAIN,
     EASYIQ_POLL_INTERVAL,
     EVENT_NOTIFICATION,
@@ -210,6 +212,7 @@ class _PresenceChildData:
 
     __slots__ = (
         "activity_type",
+        "closed_days",
         "overview",
         "pickup_responsibles",
         "planned_days",
@@ -223,10 +226,12 @@ class _PresenceChildData:
         planned_days: list[DayTemplate],
         today: date,
         pickup_responsibles: list[str] | None = None,
+        closed_days: list[ClosedDay] | None = None,
     ) -> None:
         self.overview = overview
         self.planned_days = planned_days
         self.pickup_responsibles = pickup_responsibles
+        self.closed_days = closed_days or []
         planned = _todays_plan(planned_days, today)
         self.activity_type = _activity_name(planned.activity_type if planned else None)
         self.self_decider_start, self.self_decider_end = _self_decider_window(
@@ -263,6 +268,8 @@ class AulaPresenceCoordinator(
         # most every PICKUP_RESPONSIBLES_INTERVAL, since it rarely changes.
         self._pickup: dict[int, list[str]] | None = None
         self._pickup_read: datetime | None = None
+        self._closed_days: list[ClosedDay] = []
+        self._closed_days_read: datetime | None = None
 
     @_tolerate_transient_failures
     async def _async_update_data(self) -> dict[int, _PresenceChildData]:
@@ -282,6 +289,7 @@ class AulaPresenceCoordinator(
                 ),
             )
             await self._read_pickup_responsibles(child_ids)
+            await self._read_closed_days()
 
         days_by_child = day_templates_by_child(templates)
         self._report_unknown_activity_types(days_by_child)
@@ -293,6 +301,11 @@ class AulaPresenceCoordinator(
                 planned_days=days_by_child.get(child.id, []),
                 today=today,
                 pickup_responsibles=pickup.get(child.id),
+                closed_days=[
+                    closed
+                    for closed in self._closed_days
+                    if closed.institution_code == child.institution_code
+                ],
             )
             for child, overview in zip(
                 self.profile.children, overview_results, strict=False
@@ -339,6 +352,24 @@ class AulaPresenceCoordinator(
         self._pickup = {
             answer.uni_student_id: pickup_names(answer.persons) for answer in answers
         }
+
+    async def _read_closed_days(self) -> None:
+        """Read when the institutions are closed, as rarely and leniently as above."""
+        now = dt_util.utcnow()
+        if (
+            self._closed_days_read is not None
+            and now - self._closed_days_read < CLOSED_DAYS_INTERVAL
+        ):
+            return
+        self._closed_days_read = now
+        codes = {child.institution_code for child in self.profile.children}
+        known_codes = sorted(code for code in codes if code)
+        if not known_codes:
+            return
+        try:
+            self._closed_days = await self.client.get_closed_days(known_codes)
+        except HttpRequestError as err:
+            LOGGER.debug("Could not read closed days: %s", err)
 
 
 def pickup_names(persons: list[PickupPerson]) -> list[str]:

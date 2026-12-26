@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     from aula import Child
+    from aula.models import ClosedDay
     from aula.models.presence_template import DayTemplate
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -39,13 +40,21 @@ async def async_setup_entry(
     """Set up Aula calendar entities."""
     runtime = entry.runtime_data
     children = runtime.profile.children
-    activity_labels = await _async_activity_labels(hass)
+    translations = await async_get_translations(
+        hass, hass.config.language, "selector", {DOMAIN}
+    )
+    activity_labels = _activity_labels(translations)
+    title_prefix = f"component.{DOMAIN}.selector.calendar_title.options"
+    cancelled_label = translations.get(f"{title_prefix}.cancelled", "cancelled")
+    closed_label = translations.get(f"{title_prefix}.closed", "Closed")
 
     async_add_entities(
         [
             *(
                 AulaCalendarEntity(
-                    coordinator=runtime.calendar_coordinator, child=child
+                    coordinator=runtime.calendar_coordinator,
+                    child=child,
+                    cancelled_label=cancelled_label,
                 )
                 for child in children
             ),
@@ -54,6 +63,7 @@ async def async_setup_entry(
                     coordinator=runtime.presence_coordinator,
                     child=child,
                     activity_labels=activity_labels,
+                    closed_label=closed_label,
                 )
                 for child in children
             ),
@@ -61,11 +71,8 @@ async def async_setup_entry(
     )
 
 
-async def _async_activity_labels(hass: HomeAssistant) -> dict[ActivityType, str]:
+def _activity_labels(translations: Mapping[str, str]) -> dict[ActivityType, str]:
     """Name each activity type as the update_presence action does, in HA's language."""
-    translations = await async_get_translations(
-        hass, hass.config.language, "selector", {DOMAIN}
-    )
     prefix = f"component.{DOMAIN}.selector.activity_type.options"
     return {
         activity: translations.get(f"{prefix}.{option}", activity.display_name)
@@ -127,6 +134,25 @@ def _plan_event(
     )
 
 
+def _is_closed(day: DayTemplate, closed_days: Iterable[ClosedDay]) -> bool:
+    if not day.by_date:
+        return False
+    on = date.fromisoformat(day.by_date)
+    return any(closed.overlaps(on, on) for closed in closed_days)
+
+
+def _closed_event(closed: ClosedDay, closed_label: str) -> CalendarEvent | None:
+    """Turn a closed period into one all-day event, or None when its dates are bad."""
+    if closed.end_date < closed.start_date:
+        LOGGER.debug("Skipping closed period %s: it ends before it starts", closed.id)
+        return None
+    return CalendarEvent(
+        summary=f"{closed_label}: {closed.name}" if closed.name else closed_label,
+        start=closed.start_date,
+        end=closed.end_date + timedelta(days=1),
+    )
+
+
 def _names(names: list[str], fallback: str | None) -> list[str]:
     """Return the full name list, falling back to the single-name field."""
     if names:
@@ -145,7 +171,7 @@ def _showable(events: Iterable[AulaCalendarEvent]) -> list[AulaCalendarEvent]:
     return showable
 
 
-def _convert_event(event: AulaCalendarEvent) -> CalendarEvent:
+def _convert_event(event: AulaCalendarEvent, cancelled_label: str) -> CalendarEvent:
     """Convert an Aula calendar event to a HA calendar event."""
     description_parts: list[str] = []
     # A lesson often has more than one adult attached; aula merges the rows
@@ -164,7 +190,9 @@ def _convert_event(event: AulaCalendarEvent) -> CalendarEvent:
         description_parts.append(f"Location: {event.location}")
 
     return CalendarEvent(
-        summary=event.title,
+        summary=(
+            f"{event.title} ({cancelled_label})" if event.is_cancelled else event.title
+        ),
         start=event.start_datetime,
         end=event.end_datetime,
         description="\n".join(description_parts) if description_parts else None,
@@ -181,9 +209,11 @@ class AulaCalendarEntity(AulaEntity[AulaCalendarCoordinator], CalendarEntity):
         self,
         coordinator: AulaCalendarCoordinator,
         child: Child,
+        cancelled_label: str,
     ) -> None:
         """Initialize the calendar entity."""
         super().__init__(coordinator, child)
+        self._cancelled_label = cancelled_label
         self._attr_unique_id = f"{child.id}_school_calendar"
 
     @property
@@ -196,8 +226,9 @@ class AulaCalendarEntity(AulaEntity[AulaCalendarCoordinator], CalendarEntity):
         upcoming = [e for e in _showable(events) if e.end_datetime > now]
         if not upcoming:
             return None
-        upcoming.sort(key=lambda e: e.start_datetime)
-        return _convert_event(upcoming[0])
+        # The lesson held in place of a cancelled one is the one to show.
+        upcoming.sort(key=lambda e: (e.start_datetime, e.is_cancelled))
+        return _convert_event(upcoming[0], self._cancelled_label)
 
     async def async_get_events(
         self,
@@ -214,13 +245,13 @@ class AulaCalendarEntity(AulaEntity[AulaCalendarCoordinator], CalendarEntity):
             return []
 
         return [
-            _convert_event(event)
+            _convert_event(event, self._cancelled_label)
             for event in _showable(calendars.get(self._child.id, []))
         ]
 
 
 class AulaPresencePlanCalendar(AulaEntity[AulaPresenceCoordinator], CalendarEntity):
-    """A child's planned drop-off and pick-up, one event per planned day."""
+    """A child's planned days, and the periods the institution is closed."""
 
     _attr_translation_key = "presence_plan"
 
@@ -229,19 +260,32 @@ class AulaPresencePlanCalendar(AulaEntity[AulaPresenceCoordinator], CalendarEnti
         coordinator: AulaPresenceCoordinator,
         child: Child,
         activity_labels: Mapping[ActivityType, str],
+        closed_label: str,
     ) -> None:
         """Initialize the calendar entity."""
         super().__init__(coordinator, child)
         self._activity_labels = activity_labels
+        self._closed_label = closed_label
         self._attr_unique_id = f"{child.id}_presence_plan"
 
     def _events(self, days: list[DayTemplate]) -> list[CalendarEvent]:
-        events = (_plan_event(day, self._activity_labels) for day in days)
+        """Return the closed periods, and the planned days outside them."""
+        child_data = self.coordinator.data.get(self._child.id)
+        closed_days = child_data.closed_days if child_data else []
+        events = [
+            *(_closed_event(closed, self._closed_label) for closed in closed_days),
+            # Aula sends the usual planned times on a closed day too.
+            *(
+                _plan_event(day, self._activity_labels)
+                for day in days
+                if not _is_closed(day, closed_days)
+            ),
+        ]
         return sorted(filter(None, events), key=lambda e: e.start_datetime_local)
 
     @property
     def event(self) -> CalendarEvent | None:
-        """Return the current or next planned day."""
+        """Return the current or next planned day or closed period."""
         child_data = self.coordinator.data.get(self._child.id)
         if child_data is None:
             return None
@@ -261,23 +305,26 @@ class AulaPresencePlanCalendar(AulaEntity[AulaPresenceCoordinator], CalendarEnti
         start_date: datetime,
         end_date: datetime,
     ) -> list[CalendarEvent]:
-        """Return the planned days within a date range."""
-        # Aula refuses the whole request when it reaches back before this week.
-        from_date = max(start_date.date(), _start_of_this_week())
-        if end_date.date() < from_date:
-            return []
-        try:
-            templates = await self.coordinator.client.get_presence_templates(
-                institution_profile_ids=[self._child.id],
-                from_date=from_date,
-                to_date=end_date.date(),
-            )
-        except HttpRequestError:
-            return []
-
-        days = day_templates_by_child(templates).get(self._child.id, [])
+        """Return the planned days and closed periods within a date range."""
+        days = await self._read_planned_days(start_date.date(), end_date.date())
         return [
             e
             for e in self._events(days)
             if e.start_datetime_local < end_date and e.end_datetime_local > start_date
         ]
+
+    async def _read_planned_days(self, first: date, last: date) -> list[DayTemplate]:
+        """Read the planned days from Aula, or none when it does not answer."""
+        # Aula refuses the whole request when it reaches back before this week.
+        first = max(first, _start_of_this_week())
+        if last < first:
+            return []
+        try:
+            templates = await self.coordinator.client.get_presence_templates(
+                institution_profile_ids=[self._child.id],
+                from_date=first,
+                to_date=last,
+            )
+        except HttpRequestError:
+            return []
+        return day_templates_by_child(templates).get(self._child.id, [])

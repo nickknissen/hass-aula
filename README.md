@@ -238,13 +238,16 @@ Aula returns a separate row for every adult attached to a lesson. These are
 merged into a single event, so a co-taught lesson appears once, with every
 teacher named in the event description.
 
+A cancelled lesson stays in the calendar with a marked title, for example `Dansk (cancelled)`, in Home Assistant's language.
+
 A booked parent meeting shows at the time slot you booked for that child. In Aula's own calendar data a meeting spans the whole period parents can book in, often several days. A meeting you have not booked yet still shows that whole period.
 
 **Presence plan:** each planned day is one event, from drop-off to pick-up. The title says how the child gets home, for example `Picked up by Jane Doe (Mor)`, in Home Assistant's language. A self-decider day ends at the end of its window, and the title shows the window. The day's comment is the event description.
 
 - A day with only one planned time is an all-day event.
 - Days without a plan, and vacation days, have no event.
-- The calendar is on while the child is planned to be at the institution.
+- A period the institution is closed is one all-day event, for example `Closed: Juleferie`, and replaces the planned days in it.
+- The calendar is on while the child is planned to be at the institution, and also during a closed period. An automation that starts on any event in this calendar can check the title.
 
 ---
 
