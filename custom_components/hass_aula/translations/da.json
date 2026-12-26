@@ -349,6 +349,12 @@
         "weekly": "Hver uge",
         "every_2_weeks": "Hver anden uge"
       }
+    },
+    "calendar_title": {
+      "options": {
+        "cancelled": "aflyst",
+        "closed": "Lukket"
+      }
     }
   }
 }

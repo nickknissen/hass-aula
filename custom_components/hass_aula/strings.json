@@ -349,6 +349,12 @@
         "weekly": "Every week",
         "every_2_weeks": "Every two weeks"
       }
+    },
+    "calendar_title": {
+      "options": {
+        "cancelled": "cancelled",
+        "closed": "Closed"
+      }
     }
   }
 }

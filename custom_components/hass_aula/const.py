@@ -109,6 +109,8 @@ PRESENCE_POLL_INTERVAL = 300  # 5 minutes
 PRESENCE_PLAN_DAYS = 14
 # Who may pick a child up changes rarely: read it at most this often.
 PICKUP_RESPONSIBLES_INTERVAL = timedelta(hours=1)
+# So do the periods an institution is closed.
+CLOSED_DAYS_INTERVAL = timedelta(hours=1)
 NOTIFICATIONS_POLL_INTERVAL = 300  # 5 minutes
 CALENDAR_POLL_INTERVAL = 3600  # 60 minutes
 MESSAGES_POLL_INTERVAL = 1800  # 30 minutes
