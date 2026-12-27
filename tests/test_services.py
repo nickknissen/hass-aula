@@ -30,6 +30,7 @@ from aula import (
     PresenceState,
 )
 from aula.api_client import ThreadScanLimitError
+from aula.models import SpareTimeActivity
 from homeassistant.components import media_source
 from homeassistant.const import ATTR_DEVICE_ID, ATTR_ENTITY_ID
 from homeassistant.core import Context
@@ -190,6 +191,7 @@ async def test_update_presence_by_device(
         repeat_pattern="Never",
         expires_at=None,
         self_decider_end_time=None,
+        spare_time_activity=None,
     )
     _assert_fits_installed_aula(mock_aula_client.update_presence_template)
 
@@ -246,12 +248,17 @@ async def test_update_presence_reuses_existing_template_id(
     assert kwargs["template_id"] == 987
 
 
-def _saved_day(mock_aula_client: AsyncMock, comment: str) -> None:
-    """Give child 1 a saved day on 2026-08-11 with this comment."""
+def _saved_day(
+    mock_aula_client: AsyncMock,
+    comment: str | None = None,
+    spare_time_activity: SpareTimeActivity | None = None,
+) -> None:
+    """Give child 1 a saved day on 2026-08-11 with these details."""
     day = MagicMock()
     day.id = 987
     day.by_date = "2026-08-11T00:00:00"
     day.comment = comment
+    day.spare_time_activity = spare_time_activity
     profile = MagicMock()
     profile.id = 1
     week_template = MagicMock()
@@ -303,6 +310,32 @@ async def test_update_presence_empty_comment_clears_the_saved_one(
 
     kwargs = mock_aula_client.update_presence_template.await_args.kwargs
     assert kwargs["comment"] == ""
+
+
+async def test_update_presence_keeps_the_saved_spare_time_activity(
+    hass: HomeAssistant,
+    mock_aula_client: AsyncMock,
+) -> None:
+    """The day's saved spare-time activity is sent back, or Aula deletes it."""
+    await _setup_integration(hass, mock_aula_client)
+    mock_aula_client.update_presence_template = AsyncMock(return_value=True)
+    activity = SpareTimeActivity(
+        start_time="14:00", end_time="15:00", comment="Fodbold"
+    )
+    _saved_day(mock_aula_client, spare_time_activity=activity)
+
+    await _call(
+        hass,
+        **{ATTR_DEVICE_ID: [_device_id(hass, 1)]},
+        entry_time="08:00:00",
+        exit_time="15:30:00",
+        date="2026-08-11",
+        exit_with="Mor",
+    )
+
+    kwargs = mock_aula_client.update_presence_template.await_args.kwargs
+    assert kwargs["spare_time_activity"] == activity
+    _assert_fits_installed_aula(mock_aula_client.update_presence_template)
 
 
 async def test_update_presence_multiple_children(
