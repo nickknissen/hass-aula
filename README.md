@@ -273,7 +273,7 @@ Target one or more **child devices** (or any entity belonging to them). Every ta
 | `repeat` | no | `never` (default), `weekly`, `every_2_weeks` |
 | `expires_at` | no | When a repeating entry stops. Defaults to the end of the school year |
 
-If a template already exists for that date it is **updated**, not duplicated. The presence sensors refresh automatically once the change is accepted.
+If a template already exists for that date it is **updated**, not duplicated. A spare-time activity (fritidsaktivitet) saved on that day is kept. The presence sensors refresh automatically once the change is accepted.
 
 ```yaml
 action: hass_aula.update_presence

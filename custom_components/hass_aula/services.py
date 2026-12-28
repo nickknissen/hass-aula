@@ -446,6 +446,8 @@ async def _async_apply(
                 repeat_pattern=update.repeat_pattern,
                 expires_at=update.expires_at,
                 self_decider_end_time=update.self_decider_end_time,
+                # Aula replaces the whole day: leaving this out deletes it.
+                spare_time_activity=saved.spare_time_activity if saved else None,
             )
 
         results = await asyncio.gather(
