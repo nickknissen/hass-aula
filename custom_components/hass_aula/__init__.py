@@ -334,32 +334,29 @@ async def async_setup_entry(
     unconfirmed = UnconfirmedShapes(hass, entry)
     await unconfirmed.async_load()
 
-    coordinators = [
+    widget_coordinators = [
+        coord
+        for coord in (
+            wc.library,
+            wc.mu_tasks,
+            wc.mu_ugeplan,
+            wc.easyiq,
+            wc.meebook,
+            wc.huskelisten,
+        )
+        if coord
+    ]
+    for coord in (
         presence_coordinator,
         calendar_coordinator,
         notifications_coordinator,
         messages_coordinator,
-        *(
-            coord
-            for coord in (
-                wc.library,
-                wc.mu_tasks,
-                wc.mu_ugeplan,
-                wc.easyiq,
-                wc.meebook,
-                wc.huskelisten,
-            )
-            if coord
-        ),
-    ]
-    for coord in coordinators:
+        *widget_coordinators,
+    ):
         coord.unconfirmed = unconfirmed
 
-    # First refresh all coordinators in parallel
-    await asyncio.gather(
-        *(coord.async_config_entry_first_refresh() for coord in coordinators)
-    )
-
+    # Set before the first refresh: a poll that renews the session swaps the new
+    # client in through it.
     entry.runtime_data = AulaRuntimeData(
         client=client,
         token_manager=token_manager,
@@ -375,6 +372,17 @@ async def async_setup_entry(
         easyiq_coordinator=wc.easyiq,
         meebook_coordinator=wc.meebook,
         huskelisten_coordinator=wc.huskelisten,
+    )
+
+    # First refresh all coordinators in parallel. Widgets come from other
+    # providers than Aula, so one that fails only leaves its own entities
+    # unavailable until a later poll succeeds.
+    await asyncio.gather(
+        presence_coordinator.async_config_entry_first_refresh(),
+        calendar_coordinator.async_config_entry_first_refresh(),
+        notifications_coordinator.async_config_entry_first_refresh(),
+        messages_coordinator.async_config_entry_first_refresh(),
+        *(coord.async_refresh() for coord in widget_coordinators),
     )
 
     _async_remove_stale_devices(hass, entry)

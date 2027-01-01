@@ -4,15 +4,20 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from aula import (
     AulaAuthenticationError,
     AulaConnectionError,
     AulaServerError,
     HttpRequestError,
 )
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.hass_aula.const import (
     CONF_TOKEN_DATA,
@@ -20,9 +25,11 @@ from custom_components.hass_aula.const import (
     CONFIG_ENTRY_MINOR_VERSION,
     DOMAIN,
     LEGACY_WIDGET_EASYIQ,
+    MEEBOOK_POLL_INTERVAL,
     WIDGET_BIBLIOTEKET,
     WIDGET_EASYIQ_HOMEWORK,
     WIDGET_EASYIQ_WEEKPLAN,
+    WIDGET_HUSKELISTEN,
     WIDGET_MEEBOOK,
     WIDGET_MEEBOOK_OVERVIEW,
     WIDGET_MIN_UDDANNELSE_SSO,
@@ -560,3 +567,105 @@ async def test_a_child_without_a_unilogin_is_filtered_by_its_aula_id(
     coordinator = entry.runtime_data.meebook_coordinator
     assert coordinator is not None
     assert coordinator.widget_context.child_filter == [str(child.id)]
+
+
+@pytest.mark.parametrize(
+    ("widget", "method", "key"),
+    [
+        (WIDGET_BIBLIOTEKET, "get_library_status", "library_loans"),
+        (WIDGET_MIN_UDDANNELSE_TASKS, "get_mu_tasks", "mu_tasks"),
+        (WIDGET_MIN_UDDANNELSE_UGEPLAN, "get_ugeplan", "mu_weekly_notes"),
+        (WIDGET_EASYIQ_WEEKPLAN, "get_easyiq_weekplan", "easyiq_weekplan"),
+        (WIDGET_MEEBOOK, "get_meebook_weekplan", "meebook_weekplan"),
+        (WIDGET_HUSKELISTEN, "get_momo_reminders", "huskelisten_reminders"),
+    ],
+)
+async def test_a_failing_widget_leaves_the_rest_of_the_entry_working(
+    hass: HomeAssistant,
+    mock_aula_client: AsyncMock,
+    widget: str,
+    method: str,
+    key: str,
+) -> None:
+    """A provider that refuses the first poll only takes its own sensors down."""
+    setattr(
+        mock_aula_client.widgets,
+        method,
+        AsyncMock(side_effect=HttpRequestError("HTTP 400", 400)),
+    )
+    entry = make_widget_config_entry(widgets=[widget])
+    entry.add_to_hass(hass)
+
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.LOADED
+    child_id = entry.runtime_data.profile.children[0].id
+    registry = er.async_get(hass)
+
+    def _state(unique_id: str) -> str:
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, unique_id)
+        assert entity_id is not None
+        state = hass.states.get(entity_id)
+        assert state is not None
+        return state.state
+
+    assert _state(f"{child_id}_{key}") == STATE_UNAVAILABLE
+    assert _state(f"{child_id}_presence_status") != STATE_UNAVAILABLE
+
+
+async def test_a_widget_recovers_on_a_later_poll(
+    hass: HomeAssistant,
+    mock_aula_client: AsyncMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A widget that failed during setup is polled again without a reload."""
+    weekplan = mock_aula_client.widgets.get_meebook_weekplan
+    weekplan.side_effect = HttpRequestError("HTTP 400", 400)
+    entry = make_widget_config_entry(widgets=[WIDGET_MEEBOOK])
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data.meebook_coordinator
+    assert coordinator is not None
+    assert not coordinator.last_update_success
+
+    weekplan.side_effect = None
+    freezer.tick(MEEBOOK_POLL_INTERVAL + 1)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert coordinator.last_update_success
+
+
+async def test_a_widget_can_renew_the_session_during_setup(
+    hass: HomeAssistant,
+    mock_aula_client: AsyncMock,
+) -> None:
+    """A session renewed by a widget's first poll reaches every coordinator."""
+    mock_aula_client.widgets.get_meebook_weekplan.side_effect = AulaAuthenticationError(
+        "HTTP 401", 401
+    )
+    new_client = _make_refreshed_client()
+    entry = make_widget_config_entry(widgets=[WIDGET_MEEBOOK])
+    entry.add_to_hass(hass)
+
+    with (
+        patch(
+            "custom_components.hass_aula.token_manager.AulaTokenManager._async_do_refresh",
+            return_value=dict(entry.data[CONF_TOKEN_DATA]),
+        ),
+        patch(
+            "custom_components.hass_aula.token_manager.AulaTokenManager._async_create_client",
+            return_value=new_client,
+        ),
+    ):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.runtime_data.client is new_client
+    assert all(
+        coordinator.client is new_client
+        for coordinator in entry.runtime_data.all_coordinators
+    )

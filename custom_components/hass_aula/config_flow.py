@@ -41,6 +41,7 @@ from .const import (
     LOGGER,
     SUPPORTED_WIDGETS,
     TOKEN_CODE_LENGTH,
+    WIDGET_PROVIDERS,
 )
 from .qr_view import (
     async_qr_url,
@@ -78,6 +79,14 @@ def _token_error_code(err: BaseException | None) -> str:
     if isinstance(cause, PasswordInvalidError):
         return "invalid_password"
     return "auth_failed"
+
+
+def _widget_label(widget: WidgetConfiguration) -> str:
+    """Name a supported widget, with its provider unless the name has it already."""
+    provider = WIDGET_PROVIDERS[widget.widget_id]
+    if provider.casefold() in widget.name.replace(" ", "").casefold():
+        return widget.name
+    return f"{widget.name} ({provider})"
 
 
 class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
@@ -478,7 +487,7 @@ class AulaFlowHandler(ConfigFlow, domain=DOMAIN):
         for w in self._available_widgets:
             if w.widget_id in SUPPORTED_WIDGETS:
                 supported.append(
-                    selector.SelectOptionDict(value=w.widget_id, label=w.name)
+                    selector.SelectOptionDict(value=w.widget_id, label=_widget_label(w))
                 )
             else:
                 unsupported.append(
