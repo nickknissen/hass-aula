@@ -146,6 +146,10 @@
     }
   },
   "issues": {
+    "meebook_login": {
+      "title": "Log ind på Meebook én gang",
+      "description": "Meebook deler først ugeplanen for {account}, når du har logget ind dér én gang. Alt andet fra Aula virker.\n\nÅbn Meebook, og log ind med forælderens UNI-Login eller MitID. Derefter kommer ugeplanen inden for en time, eller med det samme hvis du genindlæser integrationen.\n\nBruger du ikke Meebook, kan du omkonfigurere integrationen og fravælge Meebook som dataudbyder."
+    },
     "unconfirmed_shape": {
       "title": "Hjælp med at bekræfte, hvordan Aula-integrationen læser Aula",
       "description": "Aula sendte noget for {account} i en form, integrationen ikke har set fra en rigtig konto før ({kinds}). Integrationen virker stadig, men det, den viser for den del, kan være forkert.\n\nDu kan hjælpe: Hent integrationens diagnosticering, og vedhæft den til et issue. Den indeholder et udsnit af det, Aula sendte. Udsnittet beholder feltnavne, koder, antal og Aulas egne formuleringer og udelader navne, beskeder, anden tekst og id'er. Resten af diagnosticeringen udelader også navne og id'er, men viser dagens status, sted og tidspunkter for komme og gå.\n\nDu kan se bort fra dette. Det forsvinder også, når integrationen bliver opdateret."

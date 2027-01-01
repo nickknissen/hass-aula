@@ -15,6 +15,9 @@ from aula import (
     CalendarEvent,
     DailyOverview,
     HttpRequestError,
+    ProviderAuthenticationError,
+    ProviderLoginRequiredError,
+    ProviderRejectedError,
     collect_unconfirmed,
 )
 from aula.const import WIDGET_BIBLIOTEKET, WIDGET_EASYIQ_WEEKPLAN
@@ -64,6 +67,10 @@ from .data import (
     MessagesData,
     WidgetContext,
 )
+from .meebook_login import (
+    async_create_meebook_login_issue,
+    async_delete_meebook_login_issue,
+)
 from .unconfirmed import LocalKind
 
 if TYPE_CHECKING:
@@ -107,6 +114,9 @@ async def _aula_api_errors(
             translation_domain=DOMAIN,
             translation_key="auth_failed",
         ) from err
+    except (ProviderAuthenticationError, ProviderRejectedError) as err:
+        # A widget provider refused the request, not Aula; the error says which.
+        raise UpdateFailed(str(err)) from err
     except HttpRequestError as err:
         # Besides its connection, server and rate-limit subclasses, aula raises
         # AulaRejectedError when Aula answers with an error code in the body,
@@ -1032,7 +1042,12 @@ class AulaMeebookCoordinator(
         next_week = (now + timedelta(weeks=1)).strftime("%G-W%V")
 
         async with _aula_api_errors(self.token_manager, self.client):
-            current = await self._fetch_week(current_week)
+            try:
+                current = await self._fetch_week(current_week)
+            except ProviderLoginRequiredError:
+                async_create_meebook_login_issue(self.hass, self.config_entry)
+                raise
+            async_delete_meebook_login_issue(self.hass, self.config_entry.entry_id)
             try:
                 next_week_data = await self._fetch_week(next_week)
             except AulaAuthenticationError:
