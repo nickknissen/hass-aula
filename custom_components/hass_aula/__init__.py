@@ -52,6 +52,7 @@ from .coordinator import (
     _get_child_widget_id,
 )
 from .data import AulaRuntimeData, WidgetContext
+from .meebook_login import async_delete_meebook_login_issue
 from .services import async_setup_services
 from .token_manager import AulaTokenManager
 from .unconfirmed import UnconfirmedShapes, async_remove_unconfirmed
@@ -331,6 +332,9 @@ async def async_setup_entry(
             hass, entry, client, profile, widget_context, token_manager
         )
 
+    if wc.meebook is None:
+        async_delete_meebook_login_issue(hass, entry.entry_id)
+
     unconfirmed = UnconfirmedShapes(hass, entry)
     await unconfirmed.async_load()
 
@@ -407,7 +411,8 @@ async def async_remove_entry(
     hass: HomeAssistant,
     entry: AulaConfigEntry,
 ) -> None:
-    """Delete the entry's samples of unconfirmed shapes and its repair issue."""
+    """Delete the entry's samples of unconfirmed shapes and its repair issues."""
+    async_delete_meebook_login_issue(hass, entry.entry_id)
     await async_remove_unconfirmed(hass, entry.entry_id)
 
 

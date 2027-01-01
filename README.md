@@ -192,6 +192,11 @@ next successful poll brings them back. An expired session is not treated as
 optional data: it still triggers the usual token refresh and, failing that,
 re-authentication.
 
+Meebook wants each guardian to log in there once before it shares anything. Until
+then the sensor is unavailable, and a repair issue asks you to log in at
+[Meebook](https://app.meebook.com). The sensor comes back on the next poll, or
+right away if you reload the integration.
+
 Because empty lists are omitted, default the attribute in templates:
 
 ```yaml

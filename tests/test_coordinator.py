@@ -1138,6 +1138,7 @@ async def test_meebook_next_week_auth_error(
     coordinator = AulaMeebookCoordinator(
         hass, client, mock_profile(), _create_widget_context(), tm
     )
+    coordinator.config_entry = _create_config_entry()
     with pytest.raises(ConfigEntryAuthFailed if refresh_fails else UpdateFailed):
         await coordinator._async_update_data()
     tm.async_refresh_and_rebuild_client.assert_awaited_once()
