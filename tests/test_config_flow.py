@@ -14,6 +14,7 @@ from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
+from custom_components.hass_aula.config_flow import _widget_label
 from custom_components.hass_aula.const import (
     AUTH_METHOD_APP,
     AUTH_METHOD_TOKEN,
@@ -28,6 +29,8 @@ from custom_components.hass_aula.const import (
     SUPPORTED_WIDGETS,
     WIDGET_MEEBOOK,
     WIDGET_MEEBOOK_OVERVIEW,
+    WIDGET_MIN_UDDANNELSE_TASKS,
+    WIDGET_PROVIDERS,
 )
 
 from .conftest import MOCK_TOKEN_DATA, MOCK_USERNAME, make_config_entry
@@ -61,6 +64,26 @@ def _widget_options(result: Any) -> dict[str, str]:
             return {o["value"]: o["label"] for o in validator.config["options"]}
     msg = "no widget selector in the select_widgets form"
     raise AssertionError(msg)
+
+
+def test_every_supported_widget_names_its_provider() -> None:
+    """A widget added to SUPPORTED_WIDGETS needs a provider for its label."""
+    assert set(WIDGET_PROVIDERS) == SUPPORTED_WIDGETS
+
+
+@pytest.mark.parametrize(
+    ("widget_id", "name", "label"),
+    [
+        (WIDGET_MEEBOOK, "Ugeplan forældre", "Ugeplan forældre (Meebook)"),
+        (WIDGET_MEEBOOK, "Meebook ugeplan", "Meebook ugeplan"),
+        (WIDGET_MIN_UDDANNELSE_TASKS, "Min Uddannelse", "Min Uddannelse"),
+    ],
+)
+def test_widget_label_names_the_provider_once(
+    widget_id: str, name: str, label: str
+) -> None:
+    """The provider is added only when Aula's own name leaves it out."""
+    assert _widget_label(_widget(widget_id, name)) == label
 
 
 # Patch target for widget fetching (avoids network calls in tests)

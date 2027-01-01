@@ -26,7 +26,7 @@ When trying to understand the `aula` PyPI package, consult **`docs/aula-package-
 
 ### Entry point (`__init__.py`)
 
-`async_setup_entry` creates `AulaTokenManager` → builds `HttpxHttpClient` → calls `aula.create_client()` → fetches `Profile` → instantiates all coordinators → runs first refresh via `asyncio.gather` → stores everything in `entry.runtime_data` as `AulaRuntimeData` → forwards to platforms (SENSOR, CALENDAR).
+`async_setup_entry` creates `AulaTokenManager` → builds `HttpxHttpClient` → calls `aula.create_client()` → fetches `Profile` → instantiates all coordinators → stores everything in `entry.runtime_data` as `AulaRuntimeData` → runs first refresh via `asyncio.gather` (a failing core coordinator retries the setup, a failing widget coordinator only leaves its own entities unavailable) → forwards to platforms (SENSOR, CALENDAR).
 
 ### Config flow (`config_flow.py`)
 

@@ -174,6 +174,20 @@ SUPPORTED_WIDGETS: frozenset[str] = frozenset(
     }
 )
 
+# Who is behind each widget. Aula's own name for a widget often leaves it out:
+# 0004 is "Ugeplan forældre".
+WIDGET_PROVIDERS: dict[str, str] = {
+    WIDGET_BIBLIOTEKET: "Cicero",
+    WIDGET_EASYIQ_HOMEWORK: "EasyIQ",
+    WIDGET_EASYIQ_WEEKPLAN: "EasyIQ",
+    WIDGET_HUSKELISTEN: "Momo",
+    WIDGET_MEEBOOK: "Meebook",
+    WIDGET_MEEBOOK_OVERVIEW: "Meebook",
+    WIDGET_MIN_UDDANNELSE_SSO: "MinUddannelse",
+    WIDGET_MIN_UDDANNELSE_TASKS: "MinUddannelse",
+    WIDGET_MIN_UDDANNELSE_UGEPLAN: "MinUddannelse",
+}
+
 PARALLEL_UPDATES = 1
 
 PLATFORMS: list[Platform] = [
